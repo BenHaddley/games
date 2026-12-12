@@ -79,7 +79,10 @@ test('the scoreboard link opens a hosted room straight onto the big screen', asy
 
     const board = await browser.newPage({ viewport: TV });
     await board.goto('/bouncingbabies.html?tv=' + code);
-    await expect(board.locator('#boards')).toBeVisible({ timeout: 30_000 });
-    await expect(board.locator('#lobby')).toBeVisible();
+    // The lobby (with the room's roster) is the viewer's first screen; the
+    // scoreboard frame is unhidden but empty until the round starts, so its
+    // visibility is checked on the attribute, not the bounding box.
+    await expect(board.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    await expect(board.locator('#boards')).not.toHaveAttribute('hidden', /.*/);
     expect(await board.evaluate(() => document.body.classList.contains('tv'))).toBe(true);
 });
