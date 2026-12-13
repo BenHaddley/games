@@ -353,6 +353,7 @@ function hostPlayAgain(fromId) {
     H.stock = []; H.booksClaimed = 0;
     H.milestones = []; H.milestoneSeq = 0;
     broadcastLobby();
+    if (solo) hostStartGame(capPlayer()?.id);
 }
 function hostCtl(fromId, action, value) {
     if (capPlayer()?.id !== fromId) return;
@@ -555,7 +556,12 @@ function makeRoom(onOpen) {
         },
     });
 }
+function clearSolo() {
+    solo = false;
+    if (soloTimer) { clearInterval(soloTimer); soloTimer = null; }
+}
 function hostGame(name) {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('phone');
     myName = name.trim().slice(0, 16) || 'Host';
     try { saveName(myName); } catch (_) {}
@@ -563,11 +569,13 @@ function hostGame(name) {
     makeRoom(() => { hostAddPlayer(myId, myName, clientId()); ui = 'lobby_h'; render(); });
 }
 function hostOnTV() {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('tv');
     uiErr = ''; ui = 'creating'; render();
     makeRoom(() => { isTvHost = true; document.body.classList.add('viewer-mode'); vD = { ...lobbyMsg(), type: 'viewer_lobby' }; ui = 'viewer'; render(); });
 }
 function joinGame(code, name) {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('player');
     myName = name.trim().slice(0, 16) || 'Player';
     try { saveName(myName); } catch (_) {}
@@ -826,9 +834,16 @@ function renderHome() {
         <div class="hint">2–6 players — no TV handy? This phone hosts the table and joins in as a player.</div>
     </div>
     `;
+    const soloCard = `
+    <div class="card">
+        <div class="slbl">Play solo</div>
+        <button class="btn btn-p btn-full" style="padding:16px" onclick="startSolo()">🎮 Play the bots</button>
+        <div class="hint">You against three bot anglers — no room needed.</div>
+    </div>
+    `;
     return `${hdrHTML()}${errHTML()}
-    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, labels: { player: 'Join a table', phone: 'Host a table' } }) : ''}
-    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}`;
+    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, labels: { player: 'Join a table', phone: 'Host a table' }, roles: ['tv', 'phone', 'player', 'solo'] }) : ''}
+    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard, solo: soloCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard + soloCard}`;
 }
 
 function helpModeToggleHTML(on, disabled) {
@@ -1007,7 +1022,9 @@ typeof applySavedTheme === 'function' && applySavedTheme();
 // ═══════════════════════════════════════════
 const SIM_NAMES = ['Ace', 'Bea', 'Cy', 'Dot', 'Eli', 'Fay'];
 let simTimer = null, simMode = 'tv';
+let solo = false, soloTimer = null;
 function startSimulation(nPlayers, mode) {
+    clearSolo();
     simMode = mode === 'player' ? 'player' : 'tv';
     const n = Math.max(MIN_PLAYERS, Math.min(nPlayers || 4, MAX_PLAYERS));
     roomCode = 'DEMO';
@@ -1055,6 +1072,34 @@ function simBotTurn() {
     if (!others.length) return;
     const target = others[Math.floor(Math.random() * others.length)];
     hostAsk(p.id, target.id, rank);
+}
+
+// ── Solo: you against three bot anglers ──
+function startSolo() {
+    solo = true;
+    if (typeof saveRole === 'function') saveRole('solo');
+    myName = (fName || 'You').trim().slice(0, 16) || 'You';
+    try { saveName(myName); } catch (_) {}
+    uiErr = '';
+    roomCode = 'SOLO';
+    H = { phase: 'lobby', players: [], turnIdx: 0, matchStartIdx: 0, stock: [], booksClaimed: 0, milestones: [], milestoneSeq: 0 };
+    guestConns = {}; viewerConns = {};
+    isHost = true; isTvHost = false; myId = '__solo__';
+    hostAddPlayer(myId, myName, myId);
+    for (let i = 1; i < 4; i++) {
+        const id = '__bot_' + i;
+        guestConns[id] = { send() {}, _sim: true };
+        hostAddPlayer(id, SIM_NAMES[i % SIM_NAMES.length], id);
+    }
+    hostStartGame(capPlayer()?.id);
+    // Play the bots' turns whenever the table comes around to them; the
+    // human's own turns are the normal phone UI.
+    clearInterval(soloTimer);
+    soloTimer = setInterval(() => {
+        if (!solo || H.phase !== 'playing') return;
+        const p = H.players[H.turnIdx];
+        if (p && p.id !== myId && !p.spectating && p.hand.length) simBotTurn();
+    }, 850);
 }
 
 // ═══════════════════════════════════════════

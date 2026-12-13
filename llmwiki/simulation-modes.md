@@ -4,6 +4,10 @@ Every multiplayer game in this repo now ships two hands-off, self-driving demo m
 plus single self-play for the games without a spectator/player split. First built in
 `cornerthemarket.html`, then ported to all games.
 
+**Solo mode is different** — a human plays on this device while bots fill the other
+seats. See [solo-mode.md](solo-mode.md). Do not wire Solo by starting `playersimulation`
+and leaving it running; that auto-plays the human seat too.
+
 ## URLs
 
 - `?mode=tvsimulation` — open the **spectator / TV** view; the game plays itself.

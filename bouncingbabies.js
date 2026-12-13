@@ -231,18 +231,26 @@ let sfxGain;
         if (intro) text('scoreline', '');
         if (over) {
             const winner = !solo && state.rows.length && state.rows[0].status !== 'forfeit' ? state.rows[0] : null;
-            text('result-score', solo ? self.saved + ' rescued · Wave ' + self.wave + ' · Best ' + state.top
-                : winner ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' wins — ' + winner.saved + ' rescued · Wave ' + winner.wave : 'Rescue scores');
+            const soloWon = solo && self && self.status === 'won';
+            text('result-score', solo
+                ? (soloWon
+                    ? 'Rescue complete — wave 5 cleared · ' + self.saved + ' rescued · Best ' + state.top
+                    : self.saved + ' rescued · Wave ' + self.wave + ' · Best ' + state.top)
+                : winner
+                    ? (winner.status === 'won'
+                        ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' clears wave 5 — ' + winner.saved + ' rescued'
+                        : '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' wins — ' + winner.saved + ' rescued · Wave ' + winner.wave)
+                    : 'Rescue scores');
             text('result-hint', tv || !captain ? (lead ? lead.name + ' can start another rescue.'
                 : 'Join room ' + room.code + ' to play again.') : '');
             if (!solo) RetroRooms.scorecard($('standings'),
                 state.rows.map(row => ({ ...row, name: (winner && row.id === winner.id ? '👑 ' : '') + (row.logo ? row.logo + ' ' : '') + row.name })), label);
             if (speaking && voiceOn && speechOK && !spokenOver) {
                 spokenOver = true;
-                if (solo) say('Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
+                if (solo) say(soloWon ? 'Rescue complete — wave 5 cleared!' : 'Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
                 else if (winner) say(winner.id === (room.mode === 'host' ? room.selfId : state.self)
-                    ? 'You win — ' + winner.saved + ' rescued!'
-                    : winner.name + ' wins with ' + winner.saved + ' rescued!');
+                    ? (winner.status === 'won' ? 'You cleared wave 5!' : 'You win — ' + winner.saved + ' rescued!')
+                    : winner.name + (winner.status === 'won' ? ' cleared wave 5!' : ' wins with ' + winner.saved + ' rescued!'));
             }
         }
     }
@@ -276,8 +284,11 @@ let sfxGain;
         } catch (_) {}
         const roster = room.roster().filter(p => p.online);
         const rows = entries.map(rowFor);
+        // Cleared wave 5 (status 'won') ranks above everyone still falling or out.
         if (phase === 'results') rows.sort((a, b) =>
-            Number(a.status === 'forfeit') - Number(b.status === 'forfeit') || b.saved - a.saved || b.wave - a.wave || b.time - a.time);
+            Number(a.status === 'forfeit') - Number(b.status === 'forfeit')
+            || Number(b.status === 'won') - Number(a.status === 'won')
+            || b.saved - a.saved || b.wave - a.wave || b.time - a.time);
         // `sims` is the keyframe mirrors rebuild a world from: wire() drops what is
         // history (and the ever-growing launch log), `t` is the host's sim clock for
         // spectators to measure arrivals against, `en` says which net moves it
@@ -830,6 +841,9 @@ let sfxGain;
             const cx = POSITIONS[effect.lane + 1].x;
             if (effect.kind === 'miss') {
                 caption('MISS', cx, 158, magenta, 9, 'center');
+                // Time penalty is the race cost — show it next to the splat so
+                // players learn misses delay the wave, not only spend a chance.
+                if (time - effect.at < .55) caption('+TIME', cx, 148, cyan, 8, 'center');
                 // Cartoon splat: the baby tumbles off the net, flattens with a
                 // dust puff, and sits dazed under orbiting dizzy stars.
                 const age = time - effect.at;
@@ -865,8 +879,12 @@ let sfxGain;
                 rect(cx + 8, NET - 5, 2, 2, white);
             }
         }
-        if (game.phase === 'over') caption('RESCUE OVER', WIDTH / 2, 83, magenta, 16, 'center');
-        else if (game.launched === 0) caption(wave === 1 ? 'READY' : 'WAVE ' + wave + (game.breather ? ' · BREATHER' : ''), WIDTH / 2, 83, cyan, 14, 'center');
+        if (game.phase === 'won') caption('RESCUE COMPLETE', WIDTH / 2, 83, cyan, 16, 'center');
+        else if (game.phase === 'over') caption('RESCUE OVER', WIDTH / 2, 83, magenta, 16, 'center');
+        else if (game.launched === 0) {
+            const tag = game.zigzag ? ' · ZIGZAG' : (wave === 5 ? ' · FINALE' : '');
+            caption(wave === 1 ? 'READY' : 'WAVE ' + wave + tag, WIDTH / 2, 83, cyan, 14, 'center');
+        }
     }
 
     function fieldCaption(label, x, y, color, size) {
@@ -914,16 +932,21 @@ let sfxGain;
                             const label = (solo ? '' : (pilot.logo ? pilot.logo + ' ' : '')) + pilot.name;
                             const bounces = events.filter(event => event === 'bounce').length;
                             let line = null;
-                            if (events.includes('over')) line = label + ' is out — ' + pilot.game.saved + ' rescued';
+                            if (events.includes('won')) line = (solo ? 'You' : label) + ' cleared wave 5!';
+                            else if (events.includes('over')) line = label + ' is out — ' + pilot.game.saved + ' rescued';
                             else if (bounces >= 3) line = label + ' triple-bounced!';
                             else if (bounces >= 2) line = label + ' double-bounced!';
-                            else if (events.includes('miss')) line = label + ' lost a chance — ' + pilot.game.chances + ' left';
+                            else if (events.includes('miss')) {
+                                line = solo
+                                    ? 'Miss! Time penalty — ' + pilot.game.chances + ' chance' + (pilot.game.chances === 1 ? '' : 's') + ' left'
+                                    : label + ' missed — delayed · ' + pilot.game.chances + ' left';
+                            }
                             if (solo && pilot.game.wave !== soloWave) {
                                 soloWave = pilot.game.wave;
-                                line = 'Wave ' + pilot.game.wave + (pilot.game.breather ? ' — breather' : '');
+                                line = 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''));
                             } else if (!solo && pilot.id === room.captain() && pilot.game.wave !== captainWave) {
                                 captainWave = pilot.game.wave;
-                                line = 'Wave ' + pilot.game.wave + (pilot.game.breather ? ' — breather' : '');
+                                line = 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''));
                             }
                             if (line && line !== comment) {
                                 comment = line;
@@ -961,17 +984,22 @@ let sfxGain;
                     try { localStorage.setItem('bouncingbabies-best', String(top)); } catch (_) {}
                 }
             }
-            // TV sim ends its round the moment any bot runs out of chances,
-            // then restarts a fresh flight after a short scorecard pause.
-            // Player sim ends when the human player is out.
+            // First pilot to clear wave 5 ends the round for EVERYONE — misses
+            // delay a pilot's schedule, so a clean run usually gets there first
+            // and the rest never finish. Also ends when nobody is still playing.
+            // TV sim ends if any bot drops out so the attract loop turns over;
+            // player sim ends when the human is done.
+            const someoneWon = entries.some(p => p.game.phase === 'won');
             const roundOver = simulation
-                ? (tvSim ? entries.some(p => !active(p)) : playerSim && !entries.some(p => !p.bot && active(p)))
-                : !entries.some(active);
+                ? (tvSim ? (someoneWon || entries.some(p => !active(p))) : playerSim && !entries.some(p => !p.bot && active(p)))
+                : (someoneWon || !entries.some(active));
             if (!mirrored) stepWall = performance.now();
             // The fanfare plays once when the round ends. A mirrored screen keeps running
             // through the results, where roundOver stays true - it used to schedule the
             // whole fanfare on every frame for as long as the scores were up.
             if (roundOver && !solo && !playerSim && !(mirrored && wonPlayed)) sounds.add('win');
+            // Solo victory also gets the fanfare once.
+            if (roundOver && solo && someoneWon && !wonPlayed) sounds.add('win');
             wonPlayed = roundOver;
             sounds.forEach(beep);
             if (!mirrored && roundOver) {
@@ -983,7 +1011,7 @@ let sfxGain;
             if (!mirrored) {
                 const hosting = room.mode === 'tv' || room.mode === 'host';
                 if (changed) publish();
-                else if ([...sounds].some(event => ['save', 'miss', 'wave', 'over'].includes(event))) { if (hosting) queuePublish(); else publish(); }
+                else if ([...sounds].some(event => ['save', 'miss', 'wave', 'over', 'won'].includes(event))) { if (hosting) queuePublish(); else publish(); }
                 // a keyframe at least twice a second, so a late joiner or a spectator's
                 // clock never waits on something to happen
                 else if (hosting && phase === 'playing' && performance.now() - lastFull >= KEYFRAME_MS) publish();

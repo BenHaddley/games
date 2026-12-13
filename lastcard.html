@@ -455,6 +455,8 @@ function hostPlayAgain(fromId) {
     H.stock = []; H.discard = []; H.drawnCard = null; H.pendingWild4 = null; H.pendingCallout = null; H.winnerId = null;
     H.milestones = []; H.milestoneSeq = 0;
     broadcastLobby();
+    // Solo has no lobby to wait in — deal the next hand straight away.
+    if (solo) hostStartGame(capPlayer()?.id);
 }
 function hostCtl(fromId, action) {
     if (capPlayer()?.id !== fromId) return;
@@ -709,7 +711,12 @@ function makeRoom(onOpen) {
         },
     });
 }
+function clearSolo() {
+    solo = false;
+    if (soloTimer) { clearInterval(soloTimer); soloTimer = null; }
+}
 function hostGame(name) {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('phone');
     myName = name.trim().slice(0, 16) || 'Host';
     try { saveName(myName); } catch (_) {}
@@ -717,11 +724,13 @@ function hostGame(name) {
     makeRoom(() => { hostAddPlayer(myId, myName, clientId()); ui = 'lobby'; render(); });
 }
 function hostOnTV() {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('tv');
     uiErr = ''; ui = 'creating'; render();
     makeRoom(() => { isTvHost = true; document.body.classList.add('viewer-mode'); vD = { ...lobbyMsg(), type: 'viewer_lobby' }; ui = 'viewer'; render(); });
 }
 function joinGame(code, name) {
+    clearSolo();
     if (typeof saveRole === 'function') saveRole('player');
     myName = name.trim().slice(0, 16) || 'Player';
     try { saveName(myName); } catch (_) {}
@@ -745,6 +754,7 @@ function joinGame(code, name) {
     });
 }
 function joinAsViewer(code) {
+    clearSolo();
     isViewer = true;
     uiErr = ''; ui = 'connecting'; render();
     let connected = false;
@@ -1103,9 +1113,16 @@ function renderHome() {
         <div class="hint">2–8 players — no TV handy? This phone hosts the table and joins in as a player.</div>
     </div>
     `;
+    const soloCard = `
+    <div class="card">
+        <div class="slbl">Play solo</div>
+        <button class="btn btn-p btn-full" style="padding:16px" onclick="startSolo()">🎮 Play the bots</button>
+        <div class="hint">You against three bot rivals — no room needed.</div>
+    </div>
+    `;
     return `${hdrHTML()}${errHTML()}
-    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, labels: { player: 'Join a table', phone: 'Host a table' } }) : ''}
-    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}`;
+    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, labels: { player: 'Join a table', phone: 'Host a table' }, roles: ['tv', 'phone', 'player', 'solo'] }) : ''}
+    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard, solo: soloCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard + soloCard}`;
 }
 
 function renderLobby() {
@@ -1309,7 +1326,9 @@ typeof applySavedTheme === 'function' && applySavedTheme();
 // ═══════════════════════════════════════════
 const SIM_NAMES = ['Ace', 'Bea', 'Cy', 'Dot', 'Eli', 'Fay', 'Gus', 'Ivy'];
 let simTimer = null, simMode = 'tv';
+let solo = false, soloTimer = null;
 function startSimulation(nPlayers, mode) {
+    clearSolo();
     simMode = mode === 'player' ? 'player' : 'tv';
     const n = Math.max(MIN_PLAYERS, Math.min(nPlayers || 4, MAX_PLAYERS));
     roomCode = 'DEMO';
@@ -1366,6 +1385,47 @@ function simBotTurn() {
     } else {
         hostDraw(p.id);
     }
+}
+
+// ── Solo: you against three bot rivals (reuses simBotTurn; never auto-plays you) ──
+function startSolo() {
+    if (simTimer) { clearTimeout(simTimer); simTimer = null; }
+    solo = true;
+    if (typeof saveRole === 'function') saveRole('solo');
+    myName = (fName || 'You').trim().slice(0, 16) || 'You';
+    try { saveName(myName); } catch (_) {}
+    uiErr = '';
+    roomCode = 'SOLO';
+    H = { phase: 'lobby', players: [], turnIdx: 0, direction: 1, matchStartIdx: 0, stock: [], discard: [],
+          activeColor: null, drawnCard: null, pendingWild4: null, pendingCallout: null, winnerId: null, milestones: [], milestoneSeq: 0 };
+    guestConns = {}; viewerConns = {};
+    isHost = true; isTvHost = false; isViewer = false; myId = '__solo__';
+    document.body.classList.remove('viewer-mode');
+    hostAddPlayer(myId, myName, myId);
+    for (let i = 1; i < 4; i++) {
+        const id = '__bot_' + i;
+        guestConns[id] = { send() {}, _sim: true };
+        hostAddPlayer(id, SIM_NAMES[i % SIM_NAMES.length], id);
+    }
+    hostStartGame(capPlayer()?.id);
+    if (soloTimer) clearInterval(soloTimer);
+    soloTimer = setInterval(() => {
+        if (!solo || H.phase !== 'playing') return;
+        // Bots resolve their own wild-4 challenges and call-outs; yours stay on the phone UI.
+        if (H.pendingWild4) {
+            if (H.pendingWild4.nextPlayerId !== myId && Math.random() < 0.4) {
+                hostChallengeWild4(H.pendingWild4.nextPlayerId);
+            }
+            return;
+        }
+        if (H.pendingCallout && !H.pendingCallout.called) {
+            const bots = H.players.filter(p => !p.spectating && p.id !== myId && p.id !== H.pendingCallout.playerId);
+            if (Math.random() < 0.3 && bots.length) hostCatch(bots[0].id);
+            else if (H.pendingCallout.playerId !== myId && Math.random() < 0.5) hostCallout(H.pendingCallout.playerId);
+        }
+        const p = H.players[H.turnIdx];
+        if (p && p.id !== myId && !p.spectating) simBotTurn();
+    }, 850);
 }
 
 // ═══════════════════════════════════════════

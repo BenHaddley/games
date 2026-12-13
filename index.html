@@ -484,7 +484,7 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             <div class="desc">1–8 players race to swipe words on their phones while the TV keeps score. Earn prank tokens and hit rivals with ink splats, dizzy spins and freezes. Music, fireworks, QR-code joining.</div>
             <div class="inspo">💡 Inspired by Boggle Party</div>
         </a>
-        <a class="game" style="--i:1" href="familytrivia.html" data-sim="tvsimulation playersimulation">
+        <a class="game" style="--i:1" href="familytrivia.html" data-sim="tvsimulation playersimulation" data-solo="1">
             <div class="emoji">📖</div>
             <div class="name">FAMILY TRIVIA<span class="tag">new</span></div>
             <div class="desc">The whole family reads a short story on the TV, then answers a multiple-choice question in secret on their phones. Be right when everyone else is wrong for the Lone Wolf payout.</div>
@@ -641,7 +641,7 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             <div class="desc">Up to 7 players bet virtual chips and play their own hand against the house — hit, stand or double down, beat the dealer's 21 without busting. The TV or hosting phone runs the table as the dealer; everyone else joins from their own phone.</div>
             <div class="inspo">💡 The traditional casino card game, also known as Twenty-One</div>
         </a>
-        <a class="game" style="--i:24" href="gofish.html" data-sim="tvsimulation playersimulation">
+        <a class="game" style="--i:24" href="gofish.html" data-sim="tvsimulation playersimulation" data-solo="1">
             <div class="emoji">🎣</div>
             <div class="name">GO FISH<span class="tag">new</span></div>
             <div class="desc">2–6 players ask each other for cards by rank — hand over every card of that rank if you're holding it, or say "Go Fish" and send them to the stock. Collect all four of a rank to lay down a book; the game ends the instant all thirteen are claimed, most books wins.</div>
@@ -653,24 +653,24 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             <div class="desc">2–8 players play any cards face down, claiming any rank — you never have to tell the truth. Suspicious? Call "I doubt it!" before the window closes: wrong, and you pick up the whole pile; right, and the bluffer does. First to empty their hand and survive wins.</div>
             <div class="inspo">💡 The traditional parlour game, also known as Cheat or BS</div>
         </a>
-        <a class="game" style="--i:26" href="lastcard.html" data-sim="tvsimulation playersimulation">
+        <a class="game" style="--i:26" href="lastcard.html" data-sim="tvsimulation playersimulation" data-solo="1">
             <div class="emoji">🎴</div>
             <div class="name">LAST CARD<span class="tag">new</span></div>
             <div class="desc">2–8 players match colour or number, play Skips, Reverses and Draw Twos, and race to empty their hand first. Play a Wild Draw Four without a good reason and the next player can call your bluff. Forget to call "Last Card!" on your second-to-last card and you'll draw two.</div>
             <div class="inspo">💡 Inspired by Uno, descended from the traditional card game family Crazy Eights / Last Card</div>
         </a>
-        <a class="game" style="--i:27" href="skykid.html">
+        <a class="game" style="--i:27" href="skykid.html" data-solo="1">
             <div class="emoji">🛩️</div>
             <div class="name">SKY KID<span class="tag">new</span></div>
             <div class="desc">1–2 players fly left through enemy territory, pick up bombs, and land at the far airfield. Play solo or fly together with phone controls.</div>
         </a>
-        <a class="game" style="--i:28" href="skyline-landing.html" data-sim="tvsimulation playersimulation" data-sim-players="4">
+        <a class="game" style="--i:28" href="skyline-landing.html" data-sim="tvsimulation playersimulation" data-sim-players="4" data-solo="1">
             <div class="emoji">🌇</div>
             <div class="name">SKYLINE LANDING<span class="tag">new</span></div>
             <div class="desc">Your plane flies lower on each pass. Time your bomb drops to clear the skyline and land safely. Play solo, or host from a phone or the TV with up to four pilots — extra TVs can tune in as spectators.</div>
             <div class="inspo">💡 Based on Megastyle's Commodore 64 game</div>
         </a>
-        <a class="game" style="--i:29" href="bouncingbabies.html" data-sim="tvsimulation playersimulation" data-sim-players="4">
+        <a class="game" style="--i:29" href="bouncingbabies.html" data-sim="tvsimulation playersimulation" data-sim-players="4" data-solo="1">
             <div class="emoji">🚑</div>
             <div class="name">BOUNCING BABIES<span class="tag">new</span></div>
             <div class="desc">Move the firefighters’ net through three positions to bounce each baby into the ambulance. Play solo, host from a phone or the TV with up to four players — extra TVs can tune in as spectators.</div>
@@ -731,6 +731,7 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             if (btn) btn.textContent = fAvatar;
 
             // "You" is a phone idea: a big screen has no name and no face.
+            // Solo is also a person on this device, so keep the strip.
             var strip = document.getElementById('profile-strip');
             if (strip) strip.hidden = (role === 'tv');
             var panel = document.getElementById('face-panel');
@@ -746,12 +747,22 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
 
             var slot = document.getElementById('role-slot');
             if (slot && typeof roleSwitchHTML === 'function') {
-                slot.innerHTML = roleSwitchHTML({ current: role }) +
-                    '<div class="role-hint" style="font-size:.72rem;margin-top:8px;line-height:1.5">' +
-                    'Arranges the next game you open — a TV leads with the big screen, a phone leads with hosting. ' +
-                    'A big screen needs no name or face; pick a phone role to set yours. ' +
-                    'You can also change it inside any game.</div>';
+                // Solo is listed here as a remembered preference. Games that support it
+                // promote their solo card; games that don't ignore a stored 'solo' role
+                // (homeCardsHTML falls back). It does not start a game from the launcher.
+                var hint = role === 'solo'
+                    ? 'Play solo shows only games you can play alone on this device (you + bots, or a true one-player game). ' +
+                      'Tap another role to see the full shelf again. Remembered on this device.'
+                    : 'Remembered on this device. Switch it if this screen is doing something else today. ' +
+                      'A TV leads with the big-screen card in the next game; a phone leads with host or join. ' +
+                      'Play solo filters this list to games you can play alone. ' +
+                      'A big screen needs no name or face; pick a phone or solo role to set yours.';
+                // hint:'' suppresses common.js's short default so we only show this longer copy.
+                slot.innerHTML = roleSwitchHTML({ current: role, roles: ['tv', 'phone', 'player', 'solo'], hint: '' }) +
+                    '<div class="role-hint" style="font-size:.72rem;margin-top:8px;line-height:1.5">' + hint + '</div>';
             }
+            // Menu filter lives in the other boot block; call it when the role chip changes.
+            if (typeof window.applyLauncherFilter === 'function') window.applyLauncherFilter();
         };
         window.pickAvatar = function (a) {
             fAvatar = a;
@@ -879,6 +890,13 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             }
             if (hostLine) hostLine.textContent = QUIPS[sel % QUIPS.length];
         }
+        function visibleIndices() {
+            var out = [];
+            for (var i = 0; i < tiles.length; i++) {
+                if (!tiles[i].classList.contains('hidden')) out.push(i);
+            }
+            return out;
+        }
         function select(i, opts) {
             if (!tiles.length) return;
             var n = tiles.length;
@@ -890,6 +908,14 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
             }
             if (!opts || opts.silent !== true) blip(660, 0.07, 0.08);
             try { localStorage.setItem('games-launcher-last', games[sel].href); } catch (e) {}
+        }
+        // Arrow keys step through what is ON the rail, not tiles the filter hid.
+        function selectStep(dir) {
+            var vis = visibleIndices();
+            if (!vis.length) return;
+            var pos = vis.indexOf(sel);
+            if (pos < 0) { select(vis[0]); return; }
+            select(vis[(pos + dir + vis.length) % vis.length]);
         }
         function open(i) {
             var g = games[i];
@@ -922,29 +948,44 @@ a.play { border: 3px solid #0b0614 !important; box-shadow: 0 7px 0 #0b0614 !impo
                 }
                 return;
             }
-            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { select(sel + 1); e.preventDefault(); }
-            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { select(sel - 1); e.preventDefault(); }
-            else if (e.key === 'Home') { select(0); e.preventDefault(); }
-            else if (e.key === 'End') { select(tiles.length - 1); e.preventDefault(); }
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { selectStep(1); e.preventDefault(); }
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { selectStep(-1); e.preventDefault(); }
+            else if (e.key === 'Home') {
+                var visH = visibleIndices();
+                if (visH.length) select(visH[0]);
+                e.preventDefault();
+            }
+            else if (e.key === 'End') {
+                var visE = visibleIndices();
+                if (visE.length) select(visE[visE.length - 1]);
+                e.preventDefault();
+            }
             else if (e.key === 'Enter' || e.key === ' ') { open(sel); e.preventDefault(); }
         });
 
-        // ── search: thirty games is a lot to scroll on a phone
+        // ── search + solo role: thirty games is a lot; solo shows only games you can play alone
         function applyFilter() {
             var q = (search && search.value || '').trim().toLowerCase();
+            var soloOnly = (typeof window.effectiveRole === 'function' && window.effectiveRole() === 'solo');
             tiles.forEach(function (a, i) {
                 var g = games[i];
                 var hit = !q || (g.name + ' ' + g.desc + ' ' + g.inspo).toLowerCase().indexOf(q) >= 0;
+                if (soloOnly && a.getAttribute('data-solo') !== '1') hit = false;
                 a.classList.toggle('hidden', !hit);
             });
             var visible = tiles.filter(function (a) { return !a.classList.contains('hidden'); }).length;
-            if (countEl) countEl.textContent = q ? visible + ' / ' + tiles.length : tiles.length + ' games';
-            if (q && tiles[sel] && tiles[sel].classList.contains('hidden')) {
+            if (countEl) {
+                if (soloOnly && !q) countEl.textContent = visible + ' solo';
+                else if (q) countEl.textContent = visible + ' / ' + tiles.length;
+                else countEl.textContent = tiles.length + ' games';
+            }
+            if (tiles[sel] && tiles[sel].classList.contains('hidden')) {
                 for (var k = 0; k < tiles.length; k++) {
                     if (!tiles[k].classList.contains('hidden')) { select(k, { silent: true }); break; }
                 }
             }
         }
+        window.applyLauncherFilter = applyFilter;
         if (search) search.addEventListener('input', applyFilter);
 
         if (muteBtn) {

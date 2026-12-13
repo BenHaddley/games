@@ -882,10 +882,18 @@ function roleSwitchHTML(opts) {
         return `<button type="button" class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}"` +
             ` onclick="setRoleGlobal('${k}')">${m.icon} ${text}</button>`;
     }).join('');
+    // opts.hint replaces the default line; opts.hint === '' hides it (the launcher
+    // appends its own longer copy outside the card).
+    const hint = (o.hint !== undefined)
+        ? o.hint
+        : 'Remembered on this device. Switch it if this screen is doing something else today.';
+    const hintHtml = hint
+        ? `<div class="role-hint">${hint}</div>`
+        : '';
     return `<div class="card role-card${cur ? '' : ' flat'}">
         <div class="slbl tag">This device:</div>
         <div class="role-seg">${btns}</div>
-        <div class="role-hint">Remembered on this device. Switch it if this screen is doing something else today.</div>
+        ${hintHtml}
     </div>`;
 }
 

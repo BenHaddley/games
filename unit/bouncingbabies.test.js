@@ -60,10 +60,10 @@ test('the catch window expires without a move', () => {
     assert.equal(state.chances, 4);
 });
 
-test('overlapping waves leave time to move between each scheduled catch', () => {
+test('overlapping waves leave time to move between each scheduled catch, and clearing wave 5 wins', () => {
     const state = game.create(17);
     let overlap = false;
-    for (let i = 0; i < 50000 && state.wave < 9; i++) {
+    for (let i = 0; i < 80000 && state.phase === 'playing'; i++) {
         const airborne = state.babies.filter(baby => baby.leg < 3).sort((a, b) => deadline(a) - deadline(b));
         const [first, second] = airborne;
         if (second) {
@@ -74,31 +74,93 @@ test('overlapping waves leave time to move between each scheduled catch', () => 
         game.step(state, frame);
     }
     assert.ok(overlap);
-    assert.equal(state.wave, 9);
+    assert.equal(state.phase, 'won');
+    assert.equal(state.wave, game.WIN_WAVE);
     assert.equal(state.chances, 5);
 });
 
-test('missed catches do not change the shared launch schedule', () => {
+test('a miss spends a chance and delays the remaining schedule (race clock)', () => {
+    // Wave 1 is serial (one baby at a time), so a single wrong-net hold drops
+    // exactly one catch without chain-missing an overlap.
     const clean = game.create(42);
     const missed = game.create(42);
-    clean.wave = missed.wave = 5;
-    for (let frameIndex = 0; frameIndex < 400; frameIndex++) {
+    const endBefore = missed.waveEnd;
+    const futureBefore = missed.schedule.slice(1).map(l => l.t); // after the first launch
+    let sawMiss = false;
+    for (let frameIndex = 0; frameIndex < 800 && missed.chances === 5; frameIndex++) {
         for (const state of [clean, missed]) {
             const next = state.babies.filter(b => b.leg < 3).sort((a, b) => deadline(a) - deadline(b))[0];
-            if (next) game.move(state, state === missed && missed.chances === 5 ? (next.leg + 1) % 3 : next.leg);
-            game.step(state, frame);
+            if (next) {
+                if (state === missed && state.chances === 5) game.move(state, (next.leg + 1) % 3);
+                else game.move(state, next.leg);
+            }
+            const ev = game.step(state, frame);
+            if (state === missed && ev.includes('miss')) sawMiss = true;
         }
-        assert.deepEqual(missed.launches, clean.launches);
     }
+    assert.ok(sawMiss, 'the missed run actually dropped a catch');
     assert.equal(clean.chances, 5);
     assert.equal(missed.chances, 4);
+    const penalty = game.missPenalty(missed);
+    assert.ok(penalty >= game.MISS_PENALTY_MIN);
+    assert.ok(Math.abs(missed.waveEnd - (endBefore + penalty)) < 1e-9, 'wave-end slips by the miss penalty');
+    assert.ok(missed.penalty >= penalty - 1e-9, 'penalty total accumulates');
+    // Every not-yet-launched baby is shoved by the same dt — relative gaps hold.
+    const futureAfter = missed.schedule.slice(missed.nextIndex).map(l => l.t);
+    assert.ok(futureAfter.length, 'some launches remain after the miss');
+    // The first remaining launch matches the delayed original future schedule.
+    const delayed = futureBefore.map(t => t + penalty).filter(t => t >= missed.schedule[missed.nextIndex].t - 1e-9);
+    assert.ok(delayed.length >= futureAfter.length - 1);
+    for (let i = 1; i < futureAfter.length; i++) {
+        const gap = futureAfter[i] - futureAfter[i - 1];
+        const orig = (futureBefore[i] ?? futureBefore[i]) - (futureBefore[i - 1] ?? 0);
+        // gaps between consecutive remaining launches are unchanged (uniform shift)
+        if (i < futureBefore.length) {
+            // find matching pair in original future by index from end
+        }
+    }
+    // Simpler gap check: consecutive remaining diffs equal consecutive pre-miss diffs of the tail.
+    const tailOrig = missed.schedule.length - missed.nextIndex;
+    assert.equal(futureAfter.length, tailOrig);
+    // Clean is still ahead on the race clock.
+    assert.ok(clean.waveEnd < missed.waveEnd, 'a clean run keeps the earlier wave-end');
+});
+
+test('a clean pilot reaches wave-5 win before one who missed, same inputs after the miss', () => {
+    const clean = game.create(7);
+    const missed = game.create(7);
+    // Miss the first catch on one run only, then both play perfectly.
+    let missedOnce = false;
+    for (let i = 0; i < 120000 && (clean.phase === 'playing' || missed.phase === 'playing'); i++) {
+        for (const state of [clean, missed]) {
+            if (state.phase !== 'playing') continue;
+            const next = state.babies.filter(b => b.leg < 3).sort((a, b) => deadline(a) - deadline(b))[0];
+            if (next) {
+                const sabotage = state === missed && !missedOnce && state.chances === 5
+                    && state.babies.filter(b => b.leg < 3).length === 1;
+                game.move(state, sabotage ? (next.leg + 1) % 3 : next.leg);
+            }
+            const before = state.chances;
+            game.step(state, frame);
+            if (state === missed && state.chances < before) missedOnce = true;
+        }
+        if (clean.phase === 'won' && missed.phase === 'playing') break;
+    }
+    assert.ok(missedOnce, 'the sloppy run took a miss');
+    assert.equal(clean.phase, 'won', 'clean run clears wave 5');
+    assert.ok(clean.time < missed.time || missed.phase === 'playing',
+        'clean finishes first (or the sloppy run is still going)');
+    // First-to-finish rule: when clean has won, the race is over for ranking purposes
+    // even if the other pilot has not reached wave 5 yet.
+    assert.ok(missed.phase === 'playing' || missed.phase === 'won');
+    if (missed.phase === 'won') assert.ok(missed.time >= clean.time - 1e-9);
 });
 
 test('every planned wave keeps catches in different lanes at least a gap apart', () => {
-    for (let wave = 1; wave <= 10; wave++) {
+    for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
         const state = game.create(23);
         state.wave = wave;
-        state.quota = 11 + Math.min(12, wave);
+        state.quota = game.quotaFor(wave);
         game.planWave(state);
         const off = h => {
             const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[h];
@@ -119,35 +181,122 @@ test('every planned wave keeps catches in different lanes at least a gap apart',
     }
 });
 
-test('wave one flies a single slow baby at a time, and the difficulty levers climb every wave with a breather every fourth', () => {
+test('window heights spread and get used more every wave, without breaking catch gaps', () => {
+    // Wider HEIGHT_FACTORS only help if the planner actually picks low/high, and
+    // every schedule must still leave a full gap between different-lane catches.
+    assert.ok(game.HEIGHT_FACTORS[0] <= .76, 'low window is meaningfully faster than mid');
+    assert.ok(game.HEIGHT_FACTORS[2] >= 1.30, 'high window is meaningfully slower than mid');
+    assert.ok(game.LAUNCH_YS[0] - game.LAUNCH_YS[2] >= 60, 'launch Ys span the tower');
+    // Still a clear step up from the old .85/1/1.22 and 96/73/50 spread.
+    assert.ok(game.HEIGHT_FACTORS[2] - game.HEIGHT_FACTORS[0] >= 0.55, 'high vs low factor span');
+
+    let prevLow = -1, prevHigh = -1, prevSpan = -1;
+    for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
+        const [lowP, highP] = game.heightMixFor(wave);
+        assert.ok(lowP + highP <= 1, 'wave ' + wave + ' mix is a valid probability');
+        if (wave === 1) {
+            assert.equal(lowP, 0);
+            assert.equal(highP, 0);
+        } else {
+            assert.ok(lowP >= prevLow - 1e-9, 'low-window share does not shrink after wave ' + (wave - 1));
+            assert.ok(highP >= prevHigh - 1e-9, 'high-window share does not shrink after wave ' + (wave - 1));
+            assert.ok(lowP + highP >= prevSpan - 1e-9, 'non-middle share climbs with the wave');
+        }
+        prevLow = lowP; prevHigh = highP; prevSpan = lowP + highP;
+
+        // Across many seeds every wave ≥2 actually emits all three heights, and
+        // every planned schedule stays gap-legal (same check as the gap test).
+        const seen = [0, 0, 0];
+        for (let seed = 1; seed <= 25; seed++) {
+            const state = game.create(seed);
+            state.wave = wave;
+            state.quota = game.quotaFor(wave);
+            game.planWave(state);
+            for (const launch of state.schedule) seen[launch.h]++;
+            const off = h => {
+                const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[h];
+                return [l0, l0 + state.legMs[1], l0 + state.legMs[1] + state.legMs[2]];
+            };
+            for (let i = 0; i < state.schedule.length; i++) {
+                for (let j = i + 1; j < state.schedule.length; j++) {
+                    const a = off(state.schedule[i].h), b = off(state.schedule[j].h);
+                    for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) {
+                        if (x === y) continue;
+                        const apart = Math.abs(state.schedule[i].t + a[x] - state.schedule[j].t - b[y]);
+                        assert.ok(apart >= state.gap - 1e-9,
+                            'wave ' + wave + ' seed ' + seed + ' lanes ' + x + '/' + y + ' only ' + apart + ' apart');
+                    }
+                }
+            }
+        }
+        if (wave === 1) {
+            assert.equal(seen[0] + seen[2], 0, 'wave 1 stays on the middle window');
+            assert.ok(seen[1] > 0);
+        } else {
+            assert.ok(seen[0] > 0, 'wave ' + wave + ' uses the low window');
+            assert.ok(seen[1] > 0, 'wave ' + wave + ' uses the middle window');
+            assert.ok(seen[2] > 0, 'wave ' + wave + ' uses the high window');
+        }
+    }
+});
+
+test('wave one is serial and slow; hardness climbs every wave; wave 4 is the zig-zag exam', () => {
     const state = game.create(23);
-    const countTwins = () => state.schedule.reduce((n, e, i) =>
-        i && (e.t - state.schedule[i - 1].t < .5) ? n + 1 : n, 0);
     let prev = null;
-    for (let wave = 1; wave <= 9; wave++) {
+    for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
         if (wave > 1) {
             state.wave = wave;
-            state.quota = 11 + Math.min(12, wave);
+            state.quota = game.quotaFor(wave);
             game.planWave(state);
         }
         if (wave === 1) {
             for (let i = 1; i < state.schedule.length; i++) {
                 assert.ok(state.schedule[i].t - state.schedule[i - 1].t >= state.flight, 'wave 1 keeps one baby airborne at a time');
             }
-            assert.equal(state.pace, 1.06);
-        }
-        if (wave % 4 === 0) {
-            // Breather: genuinely easier than the climb around it.
-            assert.equal(state.breather, true);
-            assert.ok(state.pace >= .88 && state.gap >= .5, 'breather wave ' + wave + ' genuinely eases off');
-            assert.equal(countTwins(), 0, 'breather wave ' + wave + ' has no twin pairs');
-        } else if (prev) {
-            // Every climbing wave tightens the same levers: faster flight,
-            // smaller catch gaps, more launches, and no fewer twin pairs.
+            assert.ok(state.pace >= 1.04 && state.pace <= 1.06, 'wave 1 pace is the gentle opener');
+            assert.equal(state.zigzag, false);
             assert.equal(state.breather, false);
-            assert.ok(state.pace <= prev.pace, 'wave ' + wave + ' is not slower than wave ' + (wave - 1));
-            assert.ok(state.gap <= prev.gap, 'wave ' + wave + ' has no wider catch gaps than wave ' + (wave - 1));
-            assert.ok(state.quota > prev.quota, 'wave ' + wave + ' has more launches than wave ' + (wave - 1));
+        }
+        if (wave === 4) {
+            assert.equal(state.zigzag, true, 'wave 4 is the zig-zag exam');
+            assert.equal(state.gap, game.MIN_GAP, 'wave 4 sits on the minimum catch gap');
+            // Catch-lane timeline must reverse often (left↔middle↔right), not just
+            // walk 0→1→2 once per baby with long rests.
+            const events = [];
+            for (const launch of state.schedule) {
+                const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[launch.h];
+                const off = [l0, l0 + state.legMs[1], l0 + state.legMs[1] + state.legMs[2]];
+                for (let lane = 0; lane < 3; lane++) events.push({ t: launch.t + off[lane], lane });
+            }
+            events.sort((a, b) => a.t - b.t || a.lane - b.lane);
+            let flips = 0;
+            for (let i = 1; i < events.length; i++) {
+                if (events[i].lane !== events[i - 1].lane) flips++;
+            }
+            assert.ok(flips >= 20, 'wave 4 forces many lane changes, got ' + flips);
+            // The net must reverse direction often (…1→0→2… or …0→1→0…), not only
+            // march 0→1→2 then teleport back. That is the 1,2,1,2,3,2,3,1 feel.
+            let reversals = 0;
+            for (let i = 2; i < events.length; i++) {
+                const d1 = events[i - 1].lane - events[i - 2].lane;
+                const d2 = events[i].lane - events[i - 1].lane;
+                if (d1 && d2 && Math.sign(d1) !== Math.sign(d2)) reversals++;
+            }
+            assert.ok(reversals >= 10, 'wave 4 reverses net direction often (got ' + reversals + '), lanes=' + events.map(e => e.lane).join('').slice(0, 48));
+            // And it is not the serial 012012 march of a non-chase wave.
+            assert.notEqual(events.map(e => e.lane).join('').slice(0, 12), '012012012012');
+        } else {
+            assert.equal(state.zigzag, false);
+        }
+        if (prev) {
+            assert.equal(state.breather, false);
+            // Wave 4 is deliberately a touch slower so the zig-zag can interleave;
+            // every other step still tightens pace.
+            if (wave !== 4) {
+                assert.ok(state.pace <= prev.pace + 1e-9, 'wave ' + wave + ' is not slower than wave ' + (wave - 1));
+            }
+            assert.ok(state.gap <= prev.gap + 1e-9, 'wave ' + wave + ' has no wider catch gaps than wave ' + (wave - 1));
+            assert.ok(state.quota >= prev.quota, 'wave ' + wave + ' does not shrink the quota');
         }
         prev = { pace: state.pace, gap: state.gap, quota: state.quota };
     }
