@@ -250,10 +250,11 @@ const BouncingBabies = (() => {
         };
     }
 
-    function step(game, dt) {
-        const events = [];
-        if (game.phase !== 'playing') return events;
-        game.time += dt;
+    // Everything that is due at `game.time`, exactly. Every timestamp it writes
+    // (a baby leaving the net, a splat, the next wave's first launch) is derived
+    // from the event's own time and never from "the time of the frame that
+    // happened to notice" - see step().
+    function settle(game, events) {
         game.effects = game.effects.filter(effect => game.time - effect.at < .56);
         while (game.nextIndex < game.schedule.length && game.time >= game.schedule[game.nextIndex].t) {
             const launch = game.schedule[game.nextIndex];
@@ -279,7 +280,7 @@ const BouncingBabies = (() => {
                 if (game.time < expires) continue;
                 game.chances--;
                 baby.done = true;
-                game.effects.push({ kind: 'miss', lane: baby.leg, at: game.time });
+                game.effects.push({ kind: 'miss', lane: baby.leg, at: expires });
                 events.push('miss');
                 if (!game.chances) {
                     game.phase = 'over';
@@ -287,16 +288,20 @@ const BouncingBabies = (() => {
                     break;
                 }
             } else {
-                game.effects.push({ kind: 'bounce', lane: baby.leg, at: game.time });
+                // The baby leaves the net the moment BOTH are there: when it landed,
+                // or - for a late catch - when the net arrived. Not "whenever the
+                // frame ran": that made the same game differ with the frame rate.
+                const left = Math.max(landing, game.laneSince);
+                game.effects.push({ kind: 'bounce', lane: baby.leg, at: left });
                 // A late bounce leaves the net smoothly while keeping the next catch on schedule.
                 baby.start = landing;
-                baby.departed = game.time;
+                baby.departed = left;
                 baby.leg++;
                 events.push('bounce');
             }
         }
         game.babies = game.babies.filter(baby => !baby.done);
-        if (game.phase !== 'playing') return events;
+        if (game.phase !== 'playing') return;
         if (game.time >= game.waveEnd && !game.babies.length) {
             game.wave++;
             game.quota = 11 + Math.min(12, game.wave);
@@ -304,9 +309,74 @@ const BouncingBabies = (() => {
             planWave(game);
             events.push('wave');
         }
+    }
+
+    // The next moment after `game.time` at which anything happens, or `limit`.
+    function nextDue(game, limit) {
+        let due = limit;
+        const launch = game.schedule[game.nextIndex];
+        if (launch && launch.t > game.time && launch.t < due) due = launch.t;
+        for (const baby of game.babies) {
+            const landing = baby.start + baby.legMs[baby.leg];
+            if (landing > game.time) { if (landing < due) due = landing; }
+            else if (landing + CATCH_GRACE > game.time && landing + CATCH_GRACE < due) due = landing + CATCH_GRACE;
+        }
+        if (game.waveEnd > game.time && game.waveEnd < due) due = game.waveEnd;
+        return due;
+    }
+
+    // Advance the world by dt. The result does NOT depend on how dt is sliced:
+    // the step walks event to event (launches, landings, the end of a catch
+    // window, the end of a wave) and settles each at its own exact time, so a
+    // host stepping at 60fps, a phone at 30fps and a spectator fast-forwarding a
+    // whole second in one call all draw the baby in the same place. The one input
+    // that can differ is move(): it takes effect at the world's current time, so
+    // callers that must agree need to step to the same moment before moving.
+    function step(game, dt) {
+        const events = [];
+        if (game.phase !== 'playing') return events;
+        const end = game.time + dt;
+        settle(game, events);                    // a net that has just arrived
+        for (let guard = 0; guard < 256 && game.phase === 'playing' && game.time < end; guard++) {
+            game.time = nextDue(game, end);
+            settle(game, events);
+        }
         return events;
     }
 
-    return { create, move, step, pointFor, planWave, WIDTH, HEIGHT, NET, POSITIONS, DURATIONS, CATCH_GRACE, HEIGHTS, LAUNCH_YS, HEIGHT_FACTORS, flightFor };
+    function clone(value) {
+        if (Array.isArray(value)) return value.map(clone);
+        if (value && typeof value === 'object') {
+            const copy = {};
+            for (const key of Object.keys(value)) copy[key] = clone(value[key]);
+            return copy;
+        }
+        return value;
+    }
+
+    // What crosses the network. `launches` is a log nothing reads and it grows
+    // for the whole game (it was most of a late-wave publish), and launches that
+    // have already happened are history: send only what is still to come. A
+    // game rebuilt with unwire() steps exactly like the original.
+    function wire(game) {
+        const copy = {};
+        for (const key of Object.keys(game)) if (key !== 'launches') copy[key] = game[key];
+        copy.schedule = game.schedule.slice(game.nextIndex);
+        copy.nextIndex = 0;
+        // Empty, not absent: a page still running yesterday's cached script does
+        // `game.launches.push(...)` in its own step() and would throw on undefined,
+        // freezing its render loop, until its HTML expires.
+        copy.launches = [];
+        return copy;
+    }
+
+    // An independent, steppable game from a wire() copy (or any game).
+    function unwire(data) {
+        const game = clone(data);
+        game.launches = [];
+        return game;
+    }
+
+    return { create, move, step, pointFor, planWave, wire, unwire, clone, WIDTH, HEIGHT, NET, POSITIONS, DURATIONS, CATCH_GRACE, HEIGHTS, LAUNCH_YS, HEIGHT_FACTORS, flightFor };
 })();
 if (typeof module !== 'undefined') module.exports = BouncingBabies;

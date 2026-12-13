@@ -7,8 +7,8 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%23231409' width='100' height='100' rx='20'/><text x='50' y='68' font-size='52' text-anchor='middle'>📖</text></svg>">
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-    <script src="common.js?v=20261210-4b00673"></script><script src="fx.js?v=20261210-4b00673"></script><script src="audio.js?v=20261210-4b00673"></script>
-    <script src="p2p.js?v=20261210-4b00673"></script>
+    <script src="common.js?v=20261214-2503dff"></script><script src="fx.js?v=20261214-2503dff"></script><script src="audio.js?v=20261214-2503dff"></script>
+    <script src="p2p.js?v=20261214-2503dff"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
@@ -882,7 +882,7 @@ function buildAmbient() {
 // ═══════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════
-let peer = null, myId = '', myName = '', myAvatar = '', isHost = false, isTvHost = false, isViewer = false, roomCode = '';
+let peer = null, myId = '', myName = '', myAvatar = '', isHost = false, isTvHost = false, isViewer = false, roomCode = '', solo = false;
 let hostConn = null, guestConns = {}, viewerConns = {};
 let ui = 'home';   // home|creating|connecting|lobby_h|lobby_g|story|question|reveal|podium|viewer
 let uiErr = '';
@@ -1173,6 +1173,7 @@ function makeRoom(onOpen) {
 }
 
 function hostGame(name) {
+    solo = false;
     if (typeof saveRole === 'function') saveRole('phone');
     myName = name.trim().slice(0, 16) || 'Host';
     myAvatar = fAvatar || AVATARS[0];
@@ -1186,7 +1187,29 @@ function hostGame(name) {
     });
 }
 
+// ── Solo: beat the clock, no rivals ──
+function startSolo() {
+    solo = true;
+    if (typeof saveRole === 'function') saveRole('solo');
+    myName = (fName || 'You').trim().slice(0, 16) || 'You';
+    myAvatar = fAvatar || AVATARS[0];
+    saveName(myName);
+    localStorage.setItem('ft-avatar', myAvatar);
+    uiErr = '';
+    roomCode = 'SOLO';
+    isHost = true; isTvHost = false; isViewer = false;
+    myId = '__solo__';
+    H.players = []; guestConns = {}; viewerConns = {};
+    H.settings.packId = 'family';
+    H.settings.qCount = 10;
+    H.settings.answerSecs = 20;
+    H.settings.storyMode = 'manual';
+    hostAddPlayer(myId, myName, myAvatar);
+    hostStartGame();   // deals questions, phase 'story', and renders via hostSyncSelf
+}
+
 function hostOnTV() {
+    solo = false;
     if (typeof saveRole === 'function') saveRole('tv');
     uiErr = ''; ui = 'creating'; render();
     makeRoom(() => {
@@ -1199,6 +1222,7 @@ function hostOnTV() {
 
 // ── Guest ──
 function joinGame(code, name) {
+    solo = false;
     if (typeof saveRole === 'function') saveRole('player');
     myName = name.trim().slice(0, 16) || 'Player';
     myAvatar = fAvatar || AVATARS[Math.floor(Math.random() * AVATARS.length)];
@@ -1423,13 +1447,22 @@ function showPodium() {
     clearHostTimers();
     H.phase = 'podium';
     const st = standings();
+    let soloBest = null;
+    if (solo) {
+        const score = H.players[0]?.score ?? 0;
+        let best = 0;
+        try { best = Math.max(0, Number(localStorage.getItem('familytrivia-solo-best')) || 0); } catch (_) {}
+        const isBest = score > best;
+        if (isBest) { best = score; try { localStorage.setItem('familytrivia-solo-best', String(score)); } catch (_) {} }
+        soloBest = { score, best, isBest, total: H.questions.length };
+    }
     const awards = [];
     const byLone = H.players.filter(p => p.lone > 0).sort((a, b) => b.lone - a.lone)[0];
     if (byLone) awards.push({ emoji: '🐺', title: 'Sharpest Ear', name: byLone.name, detail: byLone.lone + '× Lone Wolf' });
     const byFlock = H.players.filter(p => p.flock > 0).sort((a, b) => b.flock - a.flock)[0];
     if (byFlock) awards.push({ emoji: '🐑', title: 'Crowd Surfer', name: byFlock.name, detail: byFlock.flock + '× with the flock' });
     const msg = {
-        type: 'podium', standings: st, awards,
+        type: 'podium', standings: st, awards, soloBest,
         tvHost: isTvHost, captain: capName(),
     };
     H.lastPodium = { ...msg, type: 'viewer_podium' };
@@ -1448,6 +1481,7 @@ function hostNewGame() {
     // drop players whose connection is gone
     H.players = H.players.filter(p => p.id === myId ? (isHost && !isTvHost) : !!guestConns[p.id]);
     broadcastLobby();
+    if (solo) { hostStartGame(); return; }
     if (isHost && !isTvHost) { ui = 'lobby_h'; render(); }
 }
 
@@ -1827,10 +1861,18 @@ function renderHome() {
             📺 Open TV screen
         </button>
     </div>`;
+    const soloCard = `
+    <div class="card dark">
+        <div class="slbl">Play solo</div>
+        <button class="btn btn-p btn-full" style="padding:16px" onclick="startSolo()">🎮 Beat the clock</button>
+        <div style="font-size:.68rem;color:var(--muted);text-align:center;margin-top:8px">
+            Ten questions, twenty seconds each — no rivals, just your best score.
+        </div>
+    </div>`;
     return `
     ${hdrHTML('2–12 players · read the story · answer in secret')}
     ${uiErr ? `<div class="err">${esc(uiErr)}</div>` : ''}
-    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR }) : ''}${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}`;
+    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, roles: ['tv', 'phone', 'player', 'solo'] }) : ''}${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard, solo: soloCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard + soloCard}`;
 }
 
 function renderCustomEditorHTML() {
@@ -2022,6 +2064,10 @@ function renderPodium() {
         <div class="vt">${esc(winner?.name || '')} wins!</div>
         <div class="vlab" style="margin-top:8px">${awards}</div>
     </div>
+    ${D.soloBest ? `<div class="card verdict" style="text-align:center">
+        <div class="vpts">${D.soloBest.score} pts</div>
+        <div class="vlab" style="margin-top:6px">${D.soloBest.isBest ? '🎉 New best solo score!' : 'Personal best: ' + D.soloBest.best + ' pts'}</div>
+    </div>` : ''}
     ${standingsHTML(st)}
     ${driveBtn}`;
 }
@@ -2186,6 +2232,7 @@ let simTimer = null, simMode = 'tv';
 const SIM_NAMES = ['Ace', 'Bux', 'Cash', 'Duke', 'Edie', 'Fox', 'Gwen', 'Hawk'];
 
 function startSimulation(nPlayers, mode) {
+    solo = false;
     simMode = mode === 'player' ? 'player' : 'tv';
     roomCode = 'DEMO';
     H.settings.storyMode = 'manual';   // drive story→question on our own short timer

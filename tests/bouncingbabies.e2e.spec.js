@@ -3,6 +3,8 @@
 // Run:  npx playwright test tests/bouncingbabies.e2e.spec.js
 const { test, expect } = require('@playwright/test');
 const { GAMES, TV, PHONE } = require('./games');
+const fs = require('node:fs');
+const path = require('node:path');
 
 test.describe.configure({ retries: 1 });
 test.setTimeout(150_000);
@@ -85,4 +87,102 @@ test('the scoreboard link opens a hosted room straight onto the big screen', asy
     await expect(board.locator('#lobby')).toBeVisible({ timeout: 30_000 });
     await expect(board.locator('#boards')).not.toHaveAttribute('hidden', /.*/);
     expect(await board.evaluate(() => document.body.classList.contains('tv'))).toBe(true);
+});
+
+test('on iOS the Left/Right labels are part of the button, not separately selectable text', async ({ page }) => {
+    // iOS Safari ignores the unprefixed user-select, so a long press on the pad used to select
+    // the "Left"/"Right" word and the arrow independently of the button. Chromium treats the
+    // prefixed property as an alias, so it can only prove the elements carry it; the source
+    // check is what pins the -webkit- spelling Safari actually needs.
+    await page.setViewportSize(PHONE);
+    await page.goto('/bouncingbabies.html');
+    const styles = await page.evaluate(() => [...document.querySelectorAll('#pad, #pad .move, #pad .move span')]
+        .map(el => ({ tag: el.tagName + (el.className ? '.' + el.className : ''), webkit: getComputedStyle(el).webkitUserSelect, std: getComputedStyle(el).userSelect })));
+    expect(styles.length, 'the pad, both buttons and both arrow spans').toBe(5);
+    for (const s of styles) { expect(s.webkit, s.tag).toBe('none'); expect(s.std, s.tag).toBe('none'); }
+    const source = fs.readFileSync(path.join(__dirname, '..', 'bouncingbabies.html'), 'utf8');
+    const rule = /#pad,\s*#pad \*\s*\{[^}]*\}/.exec(source);
+    expect(rule, 'a rule that covers the pad and everything inside it').not.toBeNull();
+    expect(rule[0]).toMatch(/-webkit-user-select:\s*none/);
+    expect(rule[0]).toMatch(/-webkit-touch-callout:\s*none/);
+});
+
+// A real room across a slow link. Every WebRTC data channel on the TV and the phone delays what
+// it sends by 120ms, so a tap and its echo take ~240ms round trip - Minnesota to New Zealand
+// without leaving the machine. (Order is preserved: the channel is reliable and ordered, and so
+// is a FIFO of equal timers.)
+const lag = ms => `(() => {
+    const send = RTCDataChannel.prototype.send;
+    RTCDataChannel.prototype.send = function (data) { setTimeout(() => { try { send.call(this, data); } catch (_) {} }, ${ms}); };
+})();`;
+
+test('over a 240ms round trip the phone\'s net answers at once and the spectator stays in step', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const errors = [];
+    const watch = (name, page) => {
+        page.on('pageerror', e => errors.push(name + ' pageerror: ' + e.message));
+        page.on('console', m => { if (m.type() === 'error') errors.push(name + ' console: ' + m.text()); });
+    };
+
+    const tvCtx = await browser.newContext({ viewport: TV });
+    await tvCtx.addInitScript(lag(120));
+    const tv = await tvCtx.newPage();
+    watch('tv', tv);
+    await tv.goto('/bouncingbabies.html');
+    await tv.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect.poll(() => tv.evaluate(() => (typeof roomCode !== 'undefined' ? roomCode : null)), { timeout: 30_000 }).toMatch(/^[A-Z]{4}$/);
+    const code = await tv.evaluate(() => roomCode);
+
+    // the phone: same lag, and "always skip" the tutorial so the round starts at once
+    const phoneCtx = await browser.newContext({ viewport: PHONE });
+    await phoneCtx.addInitScript(lag(120));
+    await phoneCtx.addInitScript(() => { try { localStorage.setItem('bouncingbabies-intro', 'off'); } catch (_) {} });
+    const phone = await phoneCtx.newPage();
+    watch('phone', phone);
+    await phone.goto('/bouncingbabies.html?room=' + code);
+    await phone.locator('input[placeholder="Enter name"]').first().fill('Kiwi');
+    await phone.getByRole('button', { name: /Join with your phone/ }).first().click();
+
+    // a spectator laptop joins by the scoreboard link
+    const laptop = await tvCtx.newPage();
+    watch('laptop', laptop);
+    await laptop.goto('/bouncingbabies.html?tv=' + code);
+
+    await expect(phone.locator('#start')).toBeVisible({ timeout: 45_000 });
+    await expect(laptop.locator('#lobby')).toBeVisible({ timeout: 45_000 });
+    await phone.locator('#start').click();
+    await expect(phone.locator('#pad')).toBeVisible({ timeout: 45_000 });
+
+    // the phone measured its up-link: the lag we injected is really there
+    await expect.poll(() => phone.evaluate(() => { const m = window.bbMirror && window.bbMirror(); return m ? m.stats.rtt : null; }), { timeout: 30_000 }).toBeGreaterThan(200);
+
+    // one tap: the net is in the new lane THIS INSTANT, not a round trip from now
+    const lanes = await phone.evaluate(async () => {
+        const m = window.bbMirror();
+        const before = m.laneOf();
+        const right = document.querySelector('.move[data-delta="1"]');
+        right.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
+        const afterOne = m.laneOf();
+        right.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
+        // the second tap comes before the host could possibly have answered the first
+        return { before, afterOne, afterTwo: m.laneOf() };
+    });
+    expect(lanes.before).toBe(0);
+    expect(lanes.afterOne, 'the first tap moved the net with no round trip').toBe(1);
+    expect(lanes.afterTwo, 'a second tap before any echo carries on across to the far lane').toBe(2);
+
+    // let the round run: the host hears the taps a moment later and agrees
+    await phone.waitForTimeout(4000);
+    const state = await Promise.all([
+        phone.evaluate(() => { const m = window.bbMirror(); return { lane: m.laneOf(), pending: m._m.pilots.get(m._m.selfId).pending.length, resyncs: m.stats.resyncs, rtt: m.stats.rtt }; }),
+        laptop.evaluate(() => { const m = window.bbMirror(); return { pilots: m._m.pilots.size, delay: m.stats.delay, time: m.time, keyframes: m.stats.keyframes }; })
+    ]);
+    expect(state[0].lane, 'the host kept the lane the phone predicted').toBe(2);
+    expect(state[0].pending, 'the host acknowledged both taps').toBe(0);
+    expect(state[1].pilots, 'the spectator mirrors the phone\'s pilot').toBe(1);
+    expect(state[1].keyframes, 'the spectator is receiving keyframes').toBeGreaterThan(3);
+    expect(state[1].time).toBeGreaterThan(1);
+    expect(errors, 'no console or page errors on any device').toEqual([]);
+    await tvCtx.close();
+    await phoneCtx.close();
 });

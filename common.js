@@ -809,10 +809,10 @@ const ROLE_META = {
     solo:   { icon: '🎮', label: 'Play solo',  card: 'solo', live: ['you', 'solo'] }
 };
 const ROLE_ORDER = {
-    '':       ['tv', 'you', 'join', 'host'],
-    tv:       ['tv', 'you', 'join', 'host'],
-    phone:    ['you', 'host', 'join', 'tv'],
-    player:   ['you', 'join', 'host', 'tv'],
+    '':       ['tv', 'you', 'join', 'host', 'solo'],
+    tv:       ['tv', 'you', 'join', 'host', 'solo'],
+    phone:    ['you', 'host', 'join', 'tv', 'solo'],
+    player:   ['you', 'join', 'host', 'tv', 'solo'],
     solo:     ['you', 'solo', 'join', 'host', 'tv']
 };
 function isRoleKey(r) { return !!ROLE_META[r]; }

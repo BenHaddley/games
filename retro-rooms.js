@@ -48,6 +48,14 @@ const RetroRooms = (() => {
             if (seat && online(seat) && seat.conn && !seat.conn.bufferSize) seat.conn.send({ type: 'frame', frame });
         }
 
+        // A small message to EVERYONE - every seat and every spectator TV - without
+        // re-sending the whole view. For things that are one number long (a net
+        // moved) and must not wait for the next full publish.
+        function broadcast(frame) {
+            for (const seat of seats.values()) if (online(seat) && seat.conn) seat.conn.send({ type: 'frame', frame });
+            for (const conn of viewerConns) if (conn.open) conn.send({ type: 'frame', frame });
+        }
+
         function bind(conn) {
             let seat;
             let viewer = false;
@@ -266,7 +274,7 @@ const RetroRooms = (() => {
             get mode() { return mode; },
             get code() { return room; },
             get selfId() { return (mode === 'host' || mode === 'viewer') ? identity : null; },
-            host, hostAndPlay, join, roster, captain, publish, sendFrame, prune, qr,
+            host, hostAndPlay, join, roster, captain, publish, sendFrame, broadcast, prune, qr,
             send(msg) { if (link?.open) link.send(msg); }
         };
     }

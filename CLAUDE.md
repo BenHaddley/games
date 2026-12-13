@@ -524,6 +524,35 @@ invented**: if a price could not be verified from a live source, the item is not
 - Photos are **hotlinked** from retailer CDNs and every `<img>` has an `onerror` fallback to the
   lot's emoji. They will rot; that fallback is what stops a dead URL becoming a broken TV.
 
+## Bouncing Babies netcode
+
+Three devices on three continents made this game "unplayable" while it was fine on one wifi, so
+its sync is specified and **tested by a simulator**, not by eye. Full story and numbers:
+[llmwiki/bouncingbabies-network.md](llmwiki/bouncingbabies-network.md). What a future change must not break:
+
+- **The TV host owns the game; every other screen draws a replay.** `bouncingbabies-mirror.js` (pure,
+  no DOM, wall clock passed in) turns the host's keyframes + tiny `move` frames into the world to draw at
+  a chosen sim time `R`. A **spectator** trails the host by a measured *playout delay* (a jitter buffer)
+  so it never guesses a catch; a **phone** runs *ahead* by its up-link delay and applies its own taps at
+  once (`mirror.tap`), reconciling when the host's keyframe + `ack` arrive.
+- **`BouncingBabies.step()` must stay step-size independent.** It settles each event (launch, landing,
+  end of a catch window, end of a wave) at its own exact time, so a 60fps host and a mirror fast-forwarding
+  a whole second agree to the pixel. Never stamp anything with the frame's `game.time` — use the event's
+  time. `unit/bouncingbabies.test.js` ("however its steps are sliced") is the guard; the only input that can
+  differ is `move()`, so callers that must agree step to the same instant first.
+- **No spectator pings, no full broadcast per tap.** A net move is one 65-byte `room.broadcast` frame, a
+  ping reply is a `room.sendFrame` to that phone only, full views are keyframes throttled to 250ms.
+- **`sim/bouncingbabies-net.js`** runs the real page scripts (from `bouncingbabies.html`'s `<script>` tags)
+  in `vm` sandboxes on a virtual clock behind a latency/jitter/loss/bandwidth model, with a bot "human"
+  on the phone, and scores each screen against the host's truth. `unit/bouncingbabies-net.test.js` asserts
+  the result (and fails on the pre-fix code). **Run it before touching `step()`, the mirror, `publish()` or
+  `command()`**: `node sim/bouncingbabies-net.js`; compare with older code via `BB_SIM_ROOT=<checkout>`.
+  `tests/bouncingbabies.e2e.spec.js` also runs a real 3-device room with 120ms injected into every
+  WebRTC data channel.
+- `retro-rooms.js` gained an additive `broadcast(frame)`; `window.bbMirror()` is a test hook, like `window.bb`.
+- `bouncingbabies-mirror.js` is Bouncing Babies' own file, **not** in `scripts/stamp-shared-token.js`'s
+  shared list - bump its `?v=` in `bouncingbabies.html` when you change it.
+
 ## Plump Trek specifics
 
 `plumptrek.html` is the only board game: a generated path of nodes with explicit links

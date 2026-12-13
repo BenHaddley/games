@@ -61,8 +61,18 @@ let sfxGain;
     let commentSeq = 0;
     let spokenStage = -1;    // last intro caption stage spoken, so each is said once
     let previousFrame = 0;
-    let hostClock = { t: 0, at: 0 };   // spectator-side estimate of the host's sim clock
-    let syncs = [];                     // host-side: clock-sync pings awaiting their echo
+    // Phones and spectator TVs draw a replay of the host's world, not their own
+    // guess at it - see bouncingbabies-mirror.js for why that is the whole fix.
+    let mirror = null;
+    let round = 0;             // host-side: bumped every rescue, so mirrors drop the last one's clock
+    let laneSeq = 0;           // host-side: numbers the net moves, so a keyframe says which it includes
+    let lastFull = 0;          // host-side: when the last full view went out
+    let publishTimer = null;
+    let stepWall = 0;          // host-side: wall time of the last sim step, to extrapolate "now"
+    let pingAt = 0;
+    let wonPlayed = false;     // a mirrored screen has already played this round's fanfare
+    const PUBLISH_MS = 250;    // while playing, full views go out no more often than this...
+    const KEYFRAME_MS = 500;   // ...and no less often than this
     // The skippable pre-round tutorial and the per-player logos.
     let introGame = null;
     let introAt = 0;
@@ -148,6 +158,10 @@ let sfxGain;
         };
     }
 
+    function scoreText(row) {
+        return 'Wave ' + row.wave + ' · Saved ' + row.saved + ' · Chances ' + row.chances + ' · Net ' + ['left', 'middle', 'right'][row.lane];
+    }
+
     function label(row) {
         const count = row.saved + ' saved · Wave ' + row.wave;
         return row.status === 'forfeit' ? count + ' · Disconnected' : count;
@@ -209,8 +223,7 @@ let sfxGain;
             say(state.comment);
         }        if (playing) {
             text('controller-name', self ? (self.logo ? self.logo + ' ' : '') + self.name : '');
-            text('scoreline', self ? 'Wave ' + self.wave + ' · Saved ' + self.saved + ' · Chances ' + self.chances
-                + ' · Net ' + ['left', 'middle', 'right'][self.lane] : '');
+            text('scoreline', self ? scoreText(self) : '');
             text('keys', !catching ? 'Rescue over. Waiting for the round to finish.'
                 : hostplay || remote ? 'Tap ← or → to move the net.'
                 : 'Press ← → to move the net.');
@@ -239,6 +252,8 @@ let sfxGain;
     // connectedPlayers() for presence. The score accessor sits on the entry
     // itself, so a test can plant a score and watch a reconnect keep it.
     window.hostStartGame = () => start();
+    // Test hook: the phone's / spectator's replay, for the net simulator and unit checks.
+    window.bbMirror = () => mirror;
     function publish() {
         try {
             // The cross-game harness's H: persistent name-keyed seat rows (so a
@@ -263,12 +278,33 @@ let sfxGain;
         const rows = entries.map(rowFor);
         if (phase === 'results') rows.sort((a, b) =>
             Number(a.status === 'forfeit') - Number(b.status === 'forfeit') || b.saved - a.saved || b.wave - a.wave || b.time - a.time);
-        const state = { phase, roster, rows, top, captain: room.captain(), comment, commentSeq,
-            sims: entries.map(p => ({ id: p.id, slot: p.slot, name: p.name, logo: p.logo || '', forfeit: p.forfeit, game: p.game })),
-            syncs };
-        syncs = [];
+        // `sims` is the keyframe mirrors rebuild a world from: wire() drops what is
+        // history (and the ever-growing launch log), `t` is the host's sim clock for
+        // spectators to measure arrivals against, `en` says which net moves it
+        // already contains, and each pilot's `ack` tells a phone which taps landed.
+        const state = { phase, roster, rows, top, captain: room.captain(), comment, commentSeq, round, t: simNow(), en: laneSeq,
+            sims: entries.map(p => ({ id: p.id, slot: p.slot, name: p.name, logo: p.logo || '', forfeit: p.forfeit, ack: p.ack || 0,
+                game: BouncingBabies.wire(p.game) })) };
+        lastFull = performance.now();
         show(state);
         if (room.mode === 'tv' || room.mode === 'host') room.publish(state);
+    }
+
+    // The host's sim clock right now: the last step plus the wall time since it.
+    function simNow() {
+        const live = entries.filter(active);
+        if (!live.length) return entries.length ? Math.max(...entries.map(p => p.game.time)) : 0;
+        return Math.max(...live.map(p => p.game.time)) + Math.min(.05, Math.max(0, (performance.now() - stepWall) / 1000));
+    }
+
+    // Mid-round views are keyframes, not a news feed: a net move already went out
+    // as its own tiny message, so coalesce the rest instead of re-sending every
+    // pilot's world to everyone on every tap.
+    function queuePublish() {
+        if (phase !== 'playing') { publish(); return; }
+        const wait = PUBLISH_MS - (performance.now() - lastFull);
+        if (wait <= 0) publish();
+        else if (!publishTimer) publishTimer = setTimeout(() => { publishTimer = null; if (phase === 'playing') publish(); }, wait);
     }
 
     function bindRoster() {
@@ -288,54 +324,36 @@ let sfxGain;
     const room = RetroRooms.connect('bouncingbabies-v2-', {
         accepting: () => phase !== 'playing', notice: message => text('notice', message),
         onRoster: bindRoster, onInput: command,
-        // A spectator TV pings the host to measure the clock offset; echo its
-        // timestamp back with this host's sim time in the very next publish.
-        onViewerInput: msg => {
-            if (msg.type === 'sync' && phase === 'playing' && entries.length) {
-                syncs.push({ id: msg.id, at: msg.at, hostT: Math.max(...entries.map(p => p.game.time)) });
-                publish();
-            }
+        // Tiny messages from the host: a net moved, or a ping came back.
+        onFrame(frame) {
+            if (!mirror || !frame) return;
+            if (frame.k === 'move') mirror.move(frame);
+            else if (frame.k === 'pong' && room.mode === 'phone') mirror.pong(frame, performance.now());
         },
         onView(state) {
             show(state);
-            // Controllers and spectator TVs mirror the pilot's simulation and
-            // step it locally between publishes, so the world moves smoothly on
-            // their own screens: phones keep just their own playfield, TVs keep
-            // every board.
+            // Controllers and spectator TVs do not step a world of their own: they
+            // keep the host's keyframes and replay them to a time they choose.
+            // Phones keep just their own pilot, TVs keep every board.
             if (room.mode === 'viewer' || room.mode === 'phone') {
                 phase = state.phase;
-                if (state.syncs) {
-                    const mine = state.syncs.find(s => s.id === (room.mode === 'viewer' ? room.selfId : state.self));
-                    if (mine) hostClock = { t: mine.hostT + (performance.now() - mine.at) / 2000, at: performance.now() };
-                } else if (state.sims && hostClock.at === 0) {
-                    const self = room.mode === 'viewer' ? state.sims[0] : state.sims.find(s => s.id === state.self);
-                    hostClock = { t: self?.game.time ?? 0, at: performance.now() };
-                }
-                if (state.sims) {
-                    const mine = room.mode === 'viewer' ? state.sims : state.sims.filter(s => s.id === state.self);
-                    const incoming = mine.map(sim => ({ ...sim, online: true }));
-                    // A fresh snapshot is older than this mirror by the network
-                    // transit. Swapping it in directly would make the world
-                    // visibly jump BACKWARD on every publish — fast-forward the
-                    // incoming copy to the mirror's own clock instead (same seed,
-                    // same inputs, so it lands exactly where the mirror is).
-                    const ahead = entries[0]?.game?.time ?? 0;
-                    if (ahead > 0 && incoming[0] && incoming[0].game.time < ahead) {
-                        for (const pilot of incoming) {
-                            let remain = ahead - pilot.game.time;
-                            while (remain > .02) {
-                                const hop = Math.min(remain, .1);
-                                BouncingBabies.step(pilot.game, hop);
-                                remain -= hop;
-                            }
-                        }
-                    }
-                    entries = incoming;
-                }
+                const wanted = room.mode === 'viewer' ? 'viewer' : 'phone';
+                if (!mirror || mirror.role !== wanted) mirror = BBMirror.create(wanted);
+                mirror.adopt(state, performance.now(), state.self);
+                // A phone measures its up-link at once (the first thing it needs to
+                // aim its world at the host), then every couple of seconds.
+                if (wanted === 'phone' && mirror.stats.rtt === null) ping();
                 top = Math.max(top, state.top ?? 0);
             }
         }
     });
+
+    function ping() {
+        const now = performance.now();
+        if (now - pingAt < 400) return;
+        pingAt = now;
+        room.send({ type: 'sync', at: now });
+    }
 
     function start() {
         let pilots;
@@ -356,7 +374,8 @@ let sfxGain;
         if (!pilots.length) return;
         const seed = Math.floor(Math.random() * 2 ** 32);
         room.prune();
-        entries = pilots.map(p => ({ ...p, online: true, forfeit: false, game: BouncingBabies.create(seed) }));
+        round++;
+        entries = pilots.map(p => ({ ...p, online: true, forfeit: false, ack: 0, game: BouncingBabies.create(seed) }));
         captainWave = 0;
         soloWave = 0;
         comment = null;
@@ -391,14 +410,10 @@ let sfxGain;
     }
 
     function command(id, msg, captain) {
-        if (msg.type === 'sync' && phase === 'playing') {
-            // A controller phone is measuring the clock offset: echo its
-            // timestamp back with this host's sim time in the next publish.
-            const pilot = entries.find(p => p.id === id);
-            if (pilot) {
-                syncs.push({ id, at: msg.at, hostT: Math.max(...entries.map(p => p.game.time)) });
-                publish();
-            }
+        if (msg.type === 'sync') {
+            // A controller phone is measuring its up-link. Answer ONLY that phone,
+            // with one number: the host's sim clock as this ping is handled.
+            if (phase === 'playing' && entries.length) room.sendFrame(id, { k: 'pong', at: msg.at, t: simNow() });
             return;
         }
         if (msg.type === 'skip_intro' && captain && phase === 'intro') {
@@ -407,7 +422,24 @@ let sfxGain;
         }
         if (msg.type === 'lane' && phase === 'playing') {
             const pilot = entries.find(p => p.id === id && active(p));
-            if (pilot && BouncingBabies.move(pilot.game, msg.lane)) publish();
+            if (!pilot) return;
+            if (Number.isInteger(msg.seq)) pilot.ack = Math.max(pilot.ack || 0, msg.seq);
+            // The world only advances once a frame, so a move that arrives between frames
+            // would be stamped up to a frame EARLY - and the host's catch window, and
+            // every mirror replaying it, would shift by that. Bring this pilot's world up
+            // to the instant of the tap first (step() is exact, so this is safe); the
+            // frame then only steps the remainder.
+            const early = Math.min(.05, Math.max(0, (performance.now() - stepWall) / 1000)) - (pilot.ahead || 0);
+            if (stepWall && early > 0) {
+                pilot.carry = (pilot.carry || []).concat(BouncingBabies.step(pilot.game, early));
+                pilot.ahead = (pilot.ahead || 0) + early;
+            }
+            if (BouncingBabies.move(pilot.game, msg.lane)) {
+                // Everyone replaying this pilot needs the move and WHEN it happened,
+                // not a re-send of the world.
+                room.broadcast({ k: 'move', id, lane: pilot.game.lane, t: pilot.game.laneSince, n: ++laneSeq, seq: pilot.ack || 0 });
+                queuePublish();
+            }
         } else if (msg.type === 'start' && captain && ['lobby', 'results'].includes(phase)) {
             hostSkipIntro = msg.skipIntro === true;
             start();
@@ -416,8 +448,16 @@ let sfxGain;
 
     function send(msg) {
         primeSpeech();
-        if (room.mode === 'phone') room.send(msg);
-        else if (solo) {
+        if (room.mode === 'phone') {
+            if (msg.type === 'lane') {
+                // The net moves on this screen NOW; the host hears about it a
+                // moment later and its keyframes only confirm what we already drew.
+                const entry = mirror && mirror.tap(msg.lane, performance.now());
+                if (!entry) return;
+                msg = { ...msg, seq: entry.seq, t: entry.t };
+            }
+            room.send(msg);
+        } else if (solo) {
             unlock();
             command('solo', msg, true);
         } else if (room.mode === 'host') {
@@ -611,17 +651,13 @@ let sfxGain;
     // Tapping a role chip commits it — from then on the page behaves like a
     // normal open (the remembered role drives promotion and inert states).
     window.addEventListener('dsh-role', () => { if (!room.mode && !solo) { qrSilent = false; renderMenu(); } });
-    // Spectator TVs and controller phones keep their mirrored sims honest:
-    // re-measure the clock offset every couple of seconds, so drift between
-    // publishes never builds up.
     setInterval(() => {
-        // Phones also speak every couple of seconds to keep their clock offset
-        // honest - but only while the heartbeat timer is on, so a silenced
-        // phone (the shared stopHeartbeat) really does fall silent and the host
-        // stops counting it, exactly like the self-contained games.
-        if (room.mode === 'viewer') room.send({ type: 'sync', id: room.selfId, at: performance.now() });
-        else if (room.mode === 'phone' && (typeof _hbTimer !== 'undefined' && _hbTimer))
-            room.send({ type: 'sync', at: performance.now() });
+        // A phone re-measures its up-link every couple of seconds - but only while
+        // the heartbeat timer is on, so a silenced phone (the shared stopHeartbeat)
+        // really does fall silent and the host stops counting it, exactly like the
+        // self-contained games. Spectator TVs need no ping: they time the keyframes
+        // that arrive anyway.
+        if (room.mode === 'phone' && (typeof _hbTimer !== 'undefined' && _hbTimer)) ping();
     }, 2000);
     if (tvSim) start();
     else if (playerSim) { solo = true; start(); }
@@ -653,11 +689,27 @@ let sfxGain;
         try { localStorage.setItem('bouncingbabies-intro', alwaysSkip ? 'off' : 'on'); } catch (_) {}
     };
 
+    // The lane THIS device's net is in right now: the live world, never the last
+    // published row. A keyframe is up to a round trip stale, and a second quick
+    // tap computed from a stale lane is silently the first tap again - the net
+    // could not cross two lanes in under two round trips.
+    function myLane(self) {
+        if (room.mode === 'phone') {
+            const lane = mirror ? mirror.laneOf() : null;
+            if (lane !== null) return lane;
+        } else {
+            const mine = entries.find(p => p.id === (solo ? 'solo' : room.selfId));
+            if (mine) return mine.game.lane;
+        }
+        return self.lane;
+    }
+
     function nudge(delta) {
         const self = view.rows?.find(p => p.id === (solo ? 'solo' : room.mode === 'host' ? room.selfId : view.self));
         if (!self || view.phase !== 'playing' || self.status !== 'playing') return;
-        const lane = Math.max(0, Math.min(2, self.lane + delta));
-        if (lane !== self.lane) send({ type: 'lane', lane });
+        const current = myLane(self);
+        const lane = Math.max(0, Math.min(2, current + delta));
+        if (lane !== current) send({ type: 'lane', lane });
     }
 
     for (const button of pads) {
@@ -678,8 +730,9 @@ let sfxGain;
         } else if (!$('pad').hidden) {
             const self = view.rows.find(p => p.id === (solo ? 'solo' : room.mode === 'host' ? room.selfId : view.self));
             const digit = /^(?:Digit|Numpad)([123])$/.exec(event.code);
-            const lane = digit ? Number(digit[1]) - 1 : event.code === 'ArrowLeft' ? Math.max(0, self.lane - 1)
-                : event.code === 'ArrowRight' ? Math.min(2, self.lane + 1) : null;
+            const current = myLane(self);
+            const lane = digit ? Number(digit[1]) - 1 : event.code === 'ArrowLeft' ? Math.max(0, current - 1)
+                : event.code === 'ArrowRight' ? Math.min(2, current + 1) : null;
             if (lane !== null) {
                 event.preventDefault();
                 send({ type: 'lane', lane });
@@ -760,6 +813,13 @@ let sfxGain;
         rect(x - 12, NET + (bounce ? 3 : 1), 24, 1, white);
         for (const baby of babies) {
             const p = BouncingBabies.pointFor(baby, time);
+            // A mirror that was corrected shows the baby gliding to its true place, not jumping.
+            const glide = game.shift && game.shift[baby.born];
+            if (glide) {
+                const k = Math.exp(-(time - glide.at) / .12);
+                if (k < .02) delete game.shift[baby.born];
+                else { p.x += glide.dx * k; p.y += glide.dy * k; }
+            }
             // ~1.25 spins a second, from each baby's own launch. The tumble is
             // core game animation, so it always spins (reduced-motion only
             // calms the decorative splat effects).
@@ -817,29 +877,36 @@ let sfxGain;
     }
 
     function frame(now) {
-        const dt = Math.min(.04, (now - (previousFrame || now)) / 1000);
+        // step() no longer cares how time is sliced, so a slow frame can be stepped
+        // whole (up to a tab-switch guard) instead of running the sim slow.
+        const dt = Math.min(.1, (now - (previousFrame || now)) / 1000);
         previousFrame = now;
-        if ((phase === 'playing' || room.mode === 'viewer' || room.mode === 'phone') && entries.length) {
-            const seats = (room.mode === 'viewer' || room.mode === 'phone') ? [] : room.roster();
-            const sounds = new Set();
+        const mirrored = room.mode === 'viewer' || room.mode === 'phone';
+        const sounds = new Set();
+        if (mirrored && mirror) {
+            // Nothing of our own to step: ask the mirror what the host's world
+            // looks like at the time this screen has chosen to show.
+            const out = mirror.advance(performance.now());
+            if (out.ready) {
+                entries = out.worlds;
+                // after a long stall (a hidden tab) the catch-up would be a fanfare of every sound at once
+                if (dt < .1) out.events.forEach(event => sounds.add(event));
+            }
+        }
+        if ((phase === 'playing' || mirrored) && entries.length) {
+            const seats = mirrored ? [] : room.roster();
             let changed = false;
             for (const pilot of entries) {
                 const seat = seats.find(p => p.id === pilot.id);
-                pilot.online = solo || simulation || room.mode === 'viewer' || room.mode === 'phone' || Boolean(seat?.online);
+                pilot.online = solo || simulation || mirrored || Boolean(seat?.online);
                 if (!active(pilot)) continue;
                 if (pilot.online) {
-                    if (room.mode === 'viewer' || room.mode === 'phone') {
-                        // Smooth clock tracking: always step so the motion never
-                        // stalls, but ease the step size up or down toward the
-                        // host's clock. No pause/hop stutters, and time never runs
-                        // backward, so the tumble never reverses either.
-                        const hostTime = hostClock.t + Math.max(0, performance.now() - hostClock.at) / 1000;
-                        const lag = hostTime - pilot.game.time;
-                        const eased = dt * Math.max(.8, Math.min(1.2, 1 + lag * 1.5));
-                        const events = BouncingBabies.step(pilot.game, eased);
-                        for (const event of events) sounds.add(event);
+                    if (mirrored) {
+                        // drawn from the mirror's replay - nothing to step here
                     } else {
-                        const events = BouncingBabies.step(pilot.game, dt);
+                        const events = (pilot.carry || []).concat(BouncingBabies.step(pilot.game, Math.max(0, dt - (pilot.ahead || 0))));
+                        pilot.carry = null;
+                        pilot.ahead = 0;
                         for (const event of events) sounds.add(event);
                         // The room's commentary: the authoritative device turns
                         // whoever's notable moments into one spoken line.
@@ -900,19 +967,35 @@ let sfxGain;
             const roundOver = simulation
                 ? (tvSim ? entries.some(p => !active(p)) : playerSim && !entries.some(p => !p.bot && active(p)))
                 : !entries.some(active);
-            if (roundOver && !solo && !playerSim) sounds.add('win');
+            if (!mirrored) stepWall = performance.now();
+            // The fanfare plays once when the round ends. A mirrored screen keeps running
+            // through the results, where roundOver stays true - it used to schedule the
+            // whole fanfare on every frame for as long as the scores were up.
+            if (roundOver && !solo && !playerSim && !(mirrored && wonPlayed)) sounds.add('win');
+            wonPlayed = roundOver;
             sounds.forEach(beep);
-            if (room.mode !== 'viewer' && room.mode !== 'phone' && roundOver) {
+            if (!mirrored && roundOver) {
                 phase = 'results';
                 room.prune();
                 changed = true;
                 if (tvSim) setTimeout(() => { if (phase === 'results') start(); }, 4500);
             }
-            if (room.mode !== 'viewer' && room.mode !== 'phone' && (changed || [...sounds].some(event => ['save', 'miss', 'wave', 'over'].includes(event)))) publish();
+            if (!mirrored) {
+                const hosting = room.mode === 'tv' || room.mode === 'host';
+                if (changed) publish();
+                else if ([...sounds].some(event => ['save', 'miss', 'wave', 'over'].includes(event))) { if (hosting) queuePublish(); else publish(); }
+                // a keyframe at least twice a second, so a late joiner or a spectator's
+                // clock never waits on something to happen
+                else if (hosting && phase === 'playing' && performance.now() - lastFull >= KEYFRAME_MS) publish();
+            }
             if (solo || room.mode === 'host') {
                 const mine = entries.find(p => p.id === (solo ? 'solo' : room.selfId)) || entries[0];
                 draw(localCtx, mine.game);
-            } else if (room.mode === 'phone') draw(localCtx, entries[0].game);
+                if (view.phase === 'playing') text('scoreline', scoreText(rowFor(mine)));
+            } else if (room.mode === 'phone') {
+                draw(localCtx, entries[0].game);
+                if (view.phase === 'playing' && !$('pad').hidden) text('scoreline', scoreText(rowFor(entries[0])));
+            }
             else renderBoards(entries, pilot => active(pilot) && !pilot.online ? 'Reconnecting…' : label(rowFor(pilot)), draw);
         }
         if (phase === 'intro' && introGame && (solo || room.mode === 'host' || room.mode === 'tv')) {
