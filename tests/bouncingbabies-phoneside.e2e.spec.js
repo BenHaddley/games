@@ -6,7 +6,7 @@
 // retrying until the room answers.
 // Run:  npx playwright test tests/bouncingbabies-phoneside.e2e.spec.js
 const { test, expect } = require('@playwright/test');
-const { TV } = require('./games');
+const { TV, PHONE } = require('./games');
 
 test.describe.configure({ retries: 1 });
 test.setTimeout(150_000);
@@ -97,4 +97,43 @@ test('the scoreboard link opened BEFORE the host exists lands by itself once the
     await expect(tv.locator('#lobby')).toBeVisible({ timeout: 60_000 });
     await expect(tv.locator('#watching')).toBeHidden();
     await expect(tv.locator('#menu')).toBeHidden();
+});
+
+// A phone that goes quiet WITHOUT closing — a locked iPhone, a suspended tab, a flat battery —
+// sends no close event (the data channel just stops), so the host used to count its pilot as
+// still playing for ever: the phones that had finished sat on "Rescue over. Waiting for the
+// round to finish." and the room never reached the results. A silent seat must forfeit like
+// a closed one, so the round ends for everybody else.
+test('a phone that goes silent mid-round cannot hold the room hostage', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const host = await hostTv(browser);
+    const code = await host.evaluate(() => window.roomCode);
+
+    async function phone(name) {
+        const ctx = await browser.newContext({ viewport: PHONE });
+        await ctx.addInitScript(() => { try { localStorage.setItem('bouncingbabies-ps-intro', 'off'); } catch (_) {} });
+        const page = await ctx.newPage();
+        await page.goto(PAGE + '?room=' + code);
+        await page.locator('#pilot').fill(name);
+        await page.getByRole('button', { name: /Join with your phone/ }).click();
+        await expect(page.locator('#remote-start')).toBeVisible({ timeout: 30_000 });
+        return page;
+    }
+    const ann = await phone('Ann');      // first in: the captain
+    const ben = await phone('Ben');
+    await expect(host.locator('#roster')).toContainText('Ben', { timeout: 30_000 });
+
+    await ann.locator('#start').click();
+    await expect(ann.locator('#keys')).toBeVisible({ timeout: 30_000 });
+    await expect(ben.locator('#keys')).toBeVisible({ timeout: 30_000 });
+
+    // Ben's phone goes quiet: no heartbeat, no progress — and, crucially, no close event
+    await ben.evaluate(() => { window.hostConn.send = () => {}; });
+
+    // Ann plays on, untouched (her net catches nothing, ~40s), while Ben is given up on (~28s after
+    // he fell quiet). Whichever comes second ends the round: the results MUST arrive. Before the fix
+    // Ann sat on "Rescue over. Waiting for the round to finish." for ever, waiting for a phone that
+    // was never coming back.
+    await expect(ann.locator('#results')).toBeVisible({ timeout: 150_000 });
+    await expect(host.locator('#results')).toBeVisible();
 });

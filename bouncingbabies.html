@@ -28,6 +28,11 @@
         .card { display: grid; gap: .85rem; background: var(--card); border: 1px solid var(--edge); padding: clamp(1rem, 4vw, 2.7rem); border-radius: .65rem; }
         #menu { padding-block: clamp(.8rem, 4vw, 2rem); }
         .tv #menu { max-width: 46rem; margin-inline: auto; }
+        #watching { padding-block: clamp(.8rem, 4vw, 2rem); }
+        .tv #watching { max-width: 46rem; margin-inline: auto; }
+        #watch-status { font-size: clamp(1rem, 2.2vw, 1.6rem); }
+        /* the card says it all; the generic notice line would repeat it (and flash "Could not connect") */
+        .watching #notice { display: none; }
         #home-cards { display: grid; gap: .85rem; margin-top: .6rem; }
         #home-cards .slbl { font-size: .74rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
         #home-cards .tag { font-size: .72rem; font-weight: 800; color: var(--pink); }
@@ -97,10 +102,10 @@
     <script defer src="common.js?v=20261214-2503dff"></script>
     <script defer src="p2p.js?v=20261214-2503dff"></script>
     <script defer src="audio.js?v=20261214-2503dff"></script>
-    <script defer src="retro-rooms.js?v=6"></script>
+    <script defer src="retro-rooms.js?v=7"></script>
     <script defer src="bouncingbabies-play.js?v=13"></script>
     <script defer src="bouncingbabies-mirror.js?v=1"></script>
-    <script defer src="bouncingbabies.js?v=33"></script>
+    <script defer src="bouncingbabies.js?v=35"></script>
 </head>
 <body>
     <main>
@@ -115,6 +120,16 @@
             <h1>Bouncing Babies</h1>
             <p class="help summary">Move the firefighters’ net left and right to bounce each baby into the waiting ambulance.</p>
             <div id="home-cards"></div>
+        </section>
+        <!-- A ?tv=CODE link is the Big screen declaring itself: it gets this card (not the
+             home menu) while it connects, and keeps retrying if the room isn't reachable yet. -->
+        <section id="watching" class="card" hidden>
+            <h2>📺 Big screen</h2>
+            <p id="watch-status" class="help" role="status" aria-live="polite">Connecting to scoreboard…</p>
+            <div class="actions">
+                <button type="button" id="watch-retry" class="primary" hidden>Try again now</button>
+                <button type="button" id="watch-cancel" hidden>Use the menu instead</button>
+            </div>
         </section>
         <section id="lobby" class="card" hidden>
             <h2>Join Bouncing Babies</h2>

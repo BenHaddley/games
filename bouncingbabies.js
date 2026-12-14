@@ -95,6 +95,74 @@ let sfxGain;
     // the big screen - a code joins the room as a watching TV, no clicks.
     const watchParam = params.get('tv') ?? params.get('scoreboard');
     const watchCode = (watchParam || '').slice(0, 4).toUpperCase();
+    // A ?tv= link is a DECLARATION: whoever opens it is the Big screen. Written, not just
+    // shown, exactly like common.js does for a ?room= link (role 'player') — so the role
+    // chip reads "Big screen" and the TV card is the promoted one if the menu ever shows.
+    if (watchParam !== null && typeof saveRole === 'function') saveRole('tv');
+
+    // ── the scoreboard link is its own STATE, not the home menu with a join behind it ──
+    // While the room can't be reached the page shows one card ("Connecting to scoreboard
+    // ABCD…") and keeps trying, instead of leaving the whole menu up — with a Host button
+    // and a blank code field — for a TV nobody is going to tap. `watching` is true for a
+    // ?tv= link carrying a valid code, until somebody chooses "Use the menu instead".
+    let watching = watchParam !== null && /^[A-Z]{4}$/.test(watchCode);
+    let watchTries = 0;
+    let watchTimer = null;
+    let watchSince = 0;
+    const WATCH_RETRY_MS = [1500, 3000, 5000, 8000];   // back-off, then every 8s for as long as the TV is on
+    // "No room view yet": still dialling, or the dial failed (retro-rooms' reset() hands
+    // back a `menu` view). A real view from the host always has another phase.
+    const watchWaiting = state => watching && state.phase === 'menu';
+
+    function watchPaint() {
+        const noPeer = typeof Peer !== 'function';
+        const dialing = noPeer || room.mode === 'viewer';
+        text('watch-status', noPeer
+            ? (Date.now() - watchSince > 10000
+                ? 'Can’t load the network library — check this device’s internet connection.'
+                : 'Connecting to scoreboard ' + watchCode + '…')
+            : dialing
+                ? (watchTries > 1 ? 'Still trying to reach room ' + watchCode + '… (attempt ' + watchTries + ')'
+                    : 'Connecting to scoreboard ' + watchCode + '…')
+                : 'Couldn’t reach room ' + watchCode + ' yet — trying again…');
+        $('watch-retry').hidden = dialing;
+        $('watch-cancel').hidden = dialing;
+    }
+
+    function watchDial() {
+        watchTimer = null;
+        if (!watching || solo || room.mode) return;
+        // PeerJS loads async from its CDN; wait for it instead of racing it.
+        if (typeof Peer !== 'function') { watchPaint(); watchTimer = setTimeout(watchDial, 300); return; }
+        watchTries++;
+        room.join(watchCode, 'TV', 'viewer');
+        watchPaint();
+    }
+
+    // The last dial gave up (3 quick attempts inside retro-rooms). Don't leave it there:
+    // the host may simply not have opened the room yet, or its broker registration may
+    // have dropped for a moment. Wait a little longer each time, and never stop.
+    function watchRetrySoon() {
+        if (watchTimer || !watching) return;
+        watchTimer = setTimeout(watchDial, WATCH_RETRY_MS[Math.min(Math.max(watchTries, 1), WATCH_RETRY_MS.length) - 1]);
+    }
+
+    function watchRetryNow() {
+        if (!watching || room.mode) return;
+        clearTimeout(watchTimer);
+        watchDial();
+    }
+
+    function watchGiveUp() {
+        watching = false;
+        clearTimeout(watchTimer);
+        watchTimer = null;
+        document.body.classList.remove('watching', 'tv');
+        $('watching').hidden = true;
+        $('menu').hidden = false;
+        text('notice', '');
+        renderMenu();
+    }
     const mode = params.get('mode');
     const tvSim = mode === 'tvsimulation';
     const playerSim = mode === 'playersimulation';
@@ -182,9 +250,18 @@ let sfxGain;
         const speaking = solo || room.mode === 'host' || (remote && state.self === state.captain);
         const catching = playing && self?.status === 'playing';
         const lead = state.roster?.find(p => p.id === state.captain);
-        document.body.classList.toggle('tv', tv);
+        // A ?tv= link that has no room view yet (connecting, or the last dial failed) is
+        // still the Big screen: keep the TV layout and show the connecting card.
+        const waiting = watchWaiting(state);
+        document.body.classList.toggle('tv', tv || waiting);
+        document.body.classList.toggle('watching', waiting);
         document.body.classList.toggle('controller', remote || hostplay);
-        $('menu').hidden = state.phase !== 'menu';
+        $('menu').hidden = state.phase !== 'menu' || waiting;
+        $('watching').hidden = !waiting;
+        if (waiting) {
+            watchPaint();
+            if (!room.mode) watchRetrySoon();
+        } else if (watching) watchTries = 0;   // in: the next drop starts the back-off afresh
         $('sound').hidden = remote;
         $('voice').hidden = room.mode === 'viewer' || (remote && state.self !== state.captain);
         $('lobby').hidden = !(tv || hostplay) || !lobby;
@@ -582,7 +659,7 @@ let sfxGain;
     const ui = {
         name: savedName().slice(0, 16),
         code: (new URLSearchParams(location.search).get('room') || '').slice(0, 4).toUpperCase(),
-        vcode: ''
+        vcode: watchCode   // a ?tv= link carries the room, so the scoreboard field never starts blank
     };
     const fromQR = /^[A-Z]{4}$/.test(ui.code);
     let qrSilent = fromQR;   // true until a role chip is tapped on a ?room= page
@@ -666,15 +743,15 @@ let sfxGain;
         </div>`;
         // Ordering, promotion and the inert states come from common.js's homeCardsHTML,
         // exactly as in letterstorm/bigmouth; the role switch re-renders on 'dsh-role'.
-        // On a ?room= link the page opens with "Join games" selected (display-only —
-        // nothing is written until a chip is tapped), and the join card highlighted.
+        // On a ?room= link common.js already wrote role 'player', so homeCardsHTML
+        // promotes Join and inerts Host/TV. Join stays highlighted while qrSilent.
         $('home-cards').innerHTML =
             (typeof roleSwitchHTML === 'function'
                 ? roleSwitchHTML(qrSilent ? { current: 'player', roles: ['tv', 'phone', 'player', 'solo'] }
                     : { roles: ['tv', 'phone', 'player', 'solo'] })
                 : '') +
             (typeof homeCardsHTML === 'function'
-                ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard, solo: soloCard }, { silent: qrSilent })
+                ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard, solo: soloCard })
                 : tvCard + youCard + joinCard + hostCard + soloCard);
         $('host-tv').onclick = () => { if (!solo && !room.mode) { unlock(); room.host(); } };
         $('watch-tv').onclick = window.bbWatch;
@@ -705,14 +782,17 @@ let sfxGain;
     // to the scoreboard.
     if (watchParam !== null) {
         document.body.classList.add('tv');
-        if (/^[A-Z]{4}$/.test(watchCode) && !solo && !room.mode) {
+        if (watching && !solo && !room.mode) {
             unlock();
-            // PeerJS loads async from its CDN; wait for it instead of racing it.
-            const watchJoin = () => {
-                if (typeof Peer !== 'function') { setTimeout(watchJoin, 300); return; }
-                room.join(watchCode, 'TV', 'viewer');
-            };
-            watchJoin();
+            // Swap the menu for the connecting card at once — before the first dial, not
+            // after it fails — then dial; show() takes it from there on every outcome.
+            document.body.classList.add('watching');
+            $('menu').hidden = true;
+            $('watching').hidden = false;
+            watchSince = Date.now();
+            $('watch-retry').onclick = watchRetryNow;
+            $('watch-cancel').onclick = watchGiveUp;
+            watchDial();
         }
     }
     // Tapping a role chip commits it — from then on the page behaves like a

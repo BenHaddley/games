@@ -186,3 +186,91 @@ test('over a 240ms round trip the phone\'s net answers at once and the spectator
     await tvCtx.close();
     await phoneCtx.close();
 });
+
+// ── the scoreboard link is its own state (Big screen) ─────────────────────────────────────
+// Same behaviour as the phone-side page (see bouncingbabies-phoneside.e2e.spec.js): ?tv=CODE
+// declares the device the Big screen, shows ONE connecting card instead of the home menu,
+// retries by itself, and can fall back to the menu with the code already filled in.
+const freshCode = () => Array.from({ length: 4 }, () => 'BCDFGHJKLMNPQRSTVWXZ'[Math.floor(Math.random() * 20)]).join('');
+
+test('a ?tv= link to a room that is not there shows a connecting card, keeps trying, and can fall back to the menu', async ({ browser }) => {
+    const code = freshCode();
+    const ctx = await browser.newContext({ viewport: TV });
+    const tv = await ctx.newPage();
+    await tv.goto('/bouncingbabies.html?tv=' + code);
+
+    await expect(tv.locator('#watching')).toBeVisible();
+    await expect(tv.locator('#menu')).toBeHidden();
+    await expect(tv.locator('#watch-status')).toContainText(code);
+    expect(await tv.evaluate(() => localStorage.getItem('games-role')), 'the link declared this device the Big screen').toBe('tv');
+
+    await expect(tv.locator('#watch-status')).toContainText(/trying again/i, { timeout: 45_000 });
+    await expect(tv.locator('#menu')).toBeHidden();
+    await expect(tv.locator('#watch-status')).toContainText(/attempt [2-9]/, { timeout: 45_000 });
+
+    await expect.poll(() => tv.locator('#watch-cancel').isVisible(), { timeout: 45_000 }).toBe(true);
+    await tv.locator('#watch-cancel').click();
+    await expect(tv.locator('#menu')).toBeVisible();
+    await expect(tv.locator('.role-seg button.on')).toContainText('Big screen');
+    await expect(tv.locator('#home-cards .card.promoted')).toContainText('TV / Big Screen');
+    await expect(tv.locator('#menu-vcode')).toHaveValue(code);
+    await ctx.close();
+});
+
+test('the scoreboard link opened BEFORE the host exists lands by itself once the room opens', async ({ browser }) => {
+    const code = freshCode();
+    const tv = await browser.newPage({ viewport: TV });
+    await tv.goto('/bouncingbabies.html?tv=' + code);
+    await expect(tv.locator('#watch-status')).toContainText(/trying again|attempt/i, { timeout: 45_000 });
+
+    const host = await browser.newPage({ viewport: TV });
+    await host.goto('/bouncingbabies.html');
+    await host.evaluate(c => { window.makeRoomCode = () => c; }, code);   // a global function declaration: retro-rooms calls this one
+    await host.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect(host.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    expect(await host.evaluate(() => window.roomCode)).toBe(code);
+
+    await expect(tv.locator('#lobby')).toBeVisible({ timeout: 60_000 });
+    await expect(tv.locator('#watching')).toBeHidden();
+    await expect(tv.locator('#menu')).toBeHidden();
+});
+
+// A phone that goes quiet WITHOUT closing (a locked iPhone, a suspended tab, a flat battery)
+// sends no close event, so the host never gave up on it: the phones that had finished sat on
+// "Rescue over. Waiting for the round to finish." for ever. See retro-rooms.js `awaySince`.
+test('a phone that goes silent mid-round cannot hold the room hostage', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const host = await browser.newPage({ viewport: TV });
+    await host.goto('/bouncingbabies.html');
+    await host.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect(host.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    const code = await host.evaluate(() => window.roomCode);
+
+    async function phone(name) {
+        const ctx = await browser.newContext({ viewport: PHONE });
+        await ctx.addInitScript(() => { try { localStorage.setItem('bouncingbabies-intro', 'off'); } catch (_) {} });
+        const page = await ctx.newPage();
+        await page.goto('/bouncingbabies.html?room=' + code);
+        await page.locator('#pilot').fill(name);
+        await page.getByRole('button', { name: /Join with your phone/ }).click();
+        await expect(page.locator('#remote-start')).toBeVisible({ timeout: 30_000 });
+        return page;
+    }
+    const ann = await phone('Ann');
+    const ben = await phone('Ben');
+    await expect(host.locator('#roster')).toContainText('Ben', { timeout: 30_000 });
+
+    await ann.locator('#start').click();
+    await expect(ann.locator('#keys')).toBeVisible({ timeout: 30_000 });
+    await expect(ben.locator('#keys')).toBeVisible({ timeout: 30_000 });
+
+    // Ben's phone goes quiet: no heartbeat, no taps — and no close event
+    await ben.evaluate(() => { window.hostConn.send = () => {}; });
+
+    // Ann plays on, untouched (her net catches nothing, ~40s), while Ben is given up on (~28s after
+    // he fell quiet). Whichever comes second ends the round: the results MUST arrive. Before the fix
+    // Ann sat on "Rescue over. Waiting for the round to finish." for ever, waiting for a phone that
+    // was never coming back.
+    await expect(ann.locator('#results')).toBeVisible({ timeout: 150_000 });
+    await expect(host.locator('#results')).toBeVisible();
+});

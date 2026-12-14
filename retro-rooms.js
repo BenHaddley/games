@@ -19,11 +19,28 @@ const RetroRooms = (() => {
         // Presence follows common.js: an open connection is only a start — the
         // seat must also have been heard from within PRESENCE_MS. A flat battery
         // therefore stops counting, exactly like the self-contained games.
+        const PRESENCE_MS = 13000;
         const online = seat => seat.local || Boolean(seat.conn?.open
-            && (!seat.seen || Date.now() - seat.seen < 13000));
+            && (!seat.seen || Date.now() - seat.seen < PRESENCE_MS));
+
+        // When did this seat go away? A `close` event stamps it (below) — but a closed tab, a
+        // locked iPhone and a flat battery send NO close: the channel just goes quiet (measured:
+        // none across 75s). Left at that, a silent seat was neither played nor given up on, so
+        // every game that waits on `awaySince` to forfeit a pilot waited for it for ever, and
+        // the phones that had finished sat on "Rescue over. Waiting for the round to finish."
+        // So a seat that is no longer online is stamped HERE, from the moment its presence
+        // lapsed, and message arrival clears it again (the data handler below).
+        const awaySince = seat => {
+            if (online(seat)) return seat.awaySince;
+            if (seat.awaySince == null) {
+                const lapsed = seat.seen ? Math.max(0, Date.now() - (seat.seen + PRESENCE_MS)) : 0;
+                seat.awaySince = performance.now() - lapsed;
+            }
+            return seat.awaySince;
+        };
 
         const roster = () => [...seats.values()].sort((a, b) => a.slot - b.slot).map(seat => ({
-            id: seat.id, name: seat.name, slot: seat.slot, logo: seat.logo || '', online: online(seat), awaySince: seat.awaySince
+            id: seat.id, name: seat.name, slot: seat.slot, logo: seat.logo || '', online: online(seat), awaySince: awaySince(seat)
         }));
         const captain = () => [...seats.values()].filter(online).sort((a, b) => a.order - b.order)[0]?.id || null;
         const trimName = value => (typeof value === 'string' ? value.trim().slice(0, 16) : '') || 'Pilot';
@@ -64,6 +81,7 @@ const RetroRooms = (() => {
 
                 if (seat?.conn === conn) {
                     seat.seen = Date.now();
+                    seat.awaySince = null;           // heard from again: no longer away
                     if (msg.type === 'hb') return;   // presence-only; not a game input
                     options.onInput(seat.id, msg, seat.id === captain());
                     return;
@@ -122,7 +140,8 @@ const RetroRooms = (() => {
             conn.on('close', () => {
                 if (!seat || seat.conn !== conn) return;
                 seat.conn = null;
-                seat.awaySince = performance.now();
+                // keep the earlier stamp if the seat had already gone quiet before it closed
+                if (seat.awaySince == null) seat.awaySince = performance.now();
                 prune();
                 options.onRoster();
             });
