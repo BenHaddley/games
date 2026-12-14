@@ -7,8 +7,8 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%2304070f' width='100' height='100' rx='20'/><text x='50' y='68' font-size='52' text-anchor='middle'>🔔</text></svg>">
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-    <script src="common.js?v=20261214-2503dff"></script><script src="fx.js?v=20261214-2503dff"></script><script src="audio.js?v=20261214-2503dff"></script>
-    <script src="p2p.js?v=20261214-2503dff"></script>
+    <script src="common.js?v=20261214-de07ffa"></script><script src="fx.js?v=20261214-de07ffa"></script><script src="audio.js?v=20261214-de07ffa"></script>
+    <script src="p2p.js?v=20261214-de07ffa"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
@@ -1996,7 +1996,7 @@ function renderHome() {
     return `
     ${hdrHTML('open outcry · brightly coloured jackets · ring the bell')}
     ${uiErr ? `<div class="err">${esc(uiErr)}</div>` : ''}
-    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR }) : ''}${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}`;
+    ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR }) : ''}${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }) : tvCard + youCard + joinCard + hostCard}`;
 }
 
 function marketCardHTML(playerCount, settings) {

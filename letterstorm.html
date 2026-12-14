@@ -11,8 +11,8 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-    <script src="common.js?v=20261214-2503dff"></script><script src="fx.js?v=20261214-2503dff"></script><script src="audio.js?v=20261214-2503dff"></script>
-    <script src="p2p.js?v=20261214-2503dff"></script>
+    <script src="common.js?v=20261214-de07ffa"></script><script src="fx.js?v=20261214-de07ffa"></script><script src="audio.js?v=20261214-de07ffa"></script>
+    <script src="p2p.js?v=20261214-de07ffa"></script>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -2429,7 +2429,7 @@ function renderHome() {
     return `
     ${hdrHTML('1–8 players · phones are controllers')}
     ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR }) : ''}
-    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}
+    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }) : tvCard + youCard + joinCard + hostCard}
     ${uiErr ? `<div class="err">${esc(uiErr)}</div>` : ''}`;
 }
 

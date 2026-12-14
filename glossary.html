@@ -8,8 +8,8 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%23231a12' width='100' height='100' rx='20'/><text x='50' y='70' font-size='50' text-anchor='middle'>📖</text></svg>">
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-<script src="common.js?v=20261214-2503dff"></script><script src="fx.js?v=20261214-2503dff"></script><script src="ambient.js?v=20261214-2503dff"></script>
-<script src="p2p.js?v=20261214-2503dff"></script>
+<script src="common.js?v=20261214-de07ffa"></script><script src="fx.js?v=20261214-de07ffa"></script><script src="ambient.js?v=20261214-de07ffa"></script>
+<script src="p2p.js?v=20261214-de07ffa"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gloock&family=Nunito:wght@600;800;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
@@ -956,7 +956,7 @@ function renderHome() {
       <p class="tag" style="text-align:center; margin:8px 0 0; line-height:1.5">3–8 players. One invented word, three rounds, one dictionary.</p>
     </div>`;
   const cards = typeof homeCardsHTML === 'function'
-    ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR })
+    ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard })
     : tvCard + youCard + joinCard + hostCard;
   setHTML(app, `<div class="wrap">
     ${hdrHTML('invent a word')}

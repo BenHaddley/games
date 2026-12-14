@@ -492,7 +492,7 @@ let sfxGain;
         $('home-cards').innerHTML =
             (typeof roleSwitchHTML === 'function' ? roleSwitchHTML(qrSilent ? { current: 'player' } : {}) : '') +
             (typeof homeCardsHTML === 'function'
-                ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: qrSilent })
+                ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard })
                 : tvCard + youCard + joinCard + hostCard);
         $('host-tv').onclick = () => { if (!solo && !room.mode) { unlockSound(); room.host(); } };
         $('watch-tv').onclick = window.slWatch;

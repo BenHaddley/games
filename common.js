@@ -899,9 +899,10 @@ function roleSwitchHTML(opts) {
 
 // Order the four standardised cards for the remembered role, promoting the role's own card
 // and making the rest inert. cards: { tv, you, join, host }.
-//   opts.silent — arriving on a ?room= link: ignore the remembered role entirely. The role
-//   card is hidden there, so a device remembered as 'tv' would otherwise have the Join card
-//   greyed out with no visible way to change it, and the link would be dead on arrival.
+//   opts.silent — rare escape hatch: ignore the remembered role (default order, nothing
+//   promoted/inert). Do NOT use this for ?room= links: claimJoinIntentRole() already
+//   writes role 'player', and silent would undo the Join-promoted / Host-TV-inert layout
+//   the invite is supposed to show.
 function homeCardsHTML(cards, opts) {
     const o = opts || {};
     const role = o.silent ? '' : currentRole();

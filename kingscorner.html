@@ -10,8 +10,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-    <script src="common.js?v=20261214-2503dff"></script><script src="cards.js?v=20261214-2503dff"></script><script src="ambient.js?v=20261214-2503dff"></script>
-    <script src="p2p.js?v=20261214-2503dff"></script>
+    <script src="common.js?v=20261214-de07ffa"></script><script src="cards.js?v=20261214-de07ffa"></script><script src="ambient.js?v=20261214-de07ffa"></script>
+    <script src="p2p.js?v=20261214-de07ffa"></script>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         /* ── Green baize card table, gold & burgundy royals ── */
@@ -1119,7 +1119,7 @@ function renderHome() {
     `;
     return `${hdrHTML()}${errHTML()}
     ${typeof roleSwitchHTML === 'function' ? roleSwitchHTML({ hidden: fromQR, labels: { player: 'Join a table', phone: 'Host a table' } }) : ''}
-    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }, { silent: fromQR }) : tvCard + youCard + joinCard + hostCard}`;
+    ${typeof homeCardsHTML === 'function' ? homeCardsHTML({ tv: tvCard, you: youCard, join: joinCard, host: hostCard }) : tvCard + youCard + joinCard + hostCard}`;
 }
 
 function assistToggleHTML(on) {
