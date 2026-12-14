@@ -100,7 +100,7 @@
     <script defer src="retro-rooms.js?v=6"></script>
     <script defer src="bouncingbabies-play.js?v=13"></script>
     <script defer src="bouncingbabies-mirror.js?v=1"></script>
-    <script defer src="bouncingbabies.js?v=29"></script>
+    <script defer src="bouncingbabies.js?v=32"></script>
 </head>
 <body>
     <main>
@@ -122,7 +122,13 @@
                 <div id="qr" hidden></div>
                 <div><p>Room code</p><strong id="room-code"></strong></div>
             </div>
-            <p id="watch-link-wrap" class="help" hidden><a id="watch-link" href="#" target="_blank" rel="noopener">📺 Scoreboard link for another screen</a></p>
+            <!-- Invite chrome for the host device only (lobby is hidden on joining phones).
+                 Use buttons, not a bare <a>: iOS long-press on links offers "Send Link" and
+                 reads like a stray page control. -->
+            <div id="invite-wrap" hidden></div>
+            <p id="watch-link-wrap" class="help" hidden>
+                <button type="button" id="watch-link-btn" class="primary" style="width:100%">📺 Copy scoreboard link for a TV</button>
+            </p>
             <p id="roster" class="help arcade-roster"></p>
             <p id="lobby-hint" class="help">Scan to join. Up to four players can rescue together — extra TVs can watch by entering the code.</p>
         </section>

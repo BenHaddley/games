@@ -323,10 +323,36 @@ let sfxGain;
             phase = 'lobby';
             text('room-code', room.code);
             room.qr($('qr'));
+            // Host lobby (TV or host-and-play phone): Copy/Share so remote players
+            // who can't see the TV can still get a join link. Joining phones never
+            // see #lobby. Prefer buttons over bare <a> (iOS "Send Link" chrome).
+            const isHostLobby = room.mode === 'tv' || room.mode === 'host';
+            const invite = $('invite-wrap');
+            if (invite) {
+                if (isHostLobby && typeof shareRoomHTML === 'function' && room.code) {
+                    const joinUrl = location.origin + location.pathname + '?room=' + room.code;
+                    invite.hidden = false;
+                    invite.innerHTML = shareRoomHTML(room.code, joinUrl);
+                } else {
+                    invite.hidden = true;
+                    invite.innerHTML = '';
+                }
+            }
             const linkWrap = $('watch-link-wrap');
             if (linkWrap) {
-                linkWrap.hidden = false;
-                $('watch-link').href = location.pathname + '?tv=' + room.code;
+                // Extra TV scoreboard: useful from either host, so a second screen
+                // can watch while the phone captains the room.
+                linkWrap.hidden = !isHostLobby;
+                const btn = $('watch-link-btn');
+                if (btn && isHostLobby) {
+                    const boardUrl = location.origin + location.pathname + '?tv=' + room.code;
+                    btn.onclick = () => {
+                        if (typeof copyRoomLink === 'function') copyRoomLink(boardUrl, btn);
+                        else {
+                            try { navigator.clipboard.writeText(boardUrl); } catch (_) {}
+                        }
+                    };
+                }
             }
         }
         publish();
