@@ -215,6 +215,14 @@ let sfxGain;
             text('start-hint', captain ? (hostplay || remote ? 'Your playfield is on this screen. Tap ← or → to move your net.'
                 : 'Watch your playfield on the TV. Tap ← or → to move your net.')
                 : 'Waiting for ' + (lead?.name || 'the captain') + ' to start.');
+            // Host #lobby invite (TV / host-and-play) + guest #remote-start invite
+            // (joining phones). Code comes from the live room, or the view if needed.
+            const code = room.code || state.roomCode || '';
+            if (hostplay || room.mode === 'tv') fillHostInvite();
+            fillGuestInvite(code);
+        } else {
+            const gi = $('guest-invite-wrap');
+            if (gi) { gi.hidden = true; gi.innerHTML = ''; }
         }
         // The captain's device speaks the room's commentary lines — whoever
         // they are about.
@@ -323,39 +331,61 @@ let sfxGain;
             phase = 'lobby';
             text('room-code', room.code);
             room.qr($('qr'));
-            // Host lobby (TV or host-and-play phone): Copy/Share so remote players
-            // who can't see the TV can still get a join link. Joining phones never
-            // see #lobby. Prefer buttons over bare <a> (iOS "Send Link" chrome).
-            const isHostLobby = room.mode === 'tv' || room.mode === 'host';
-            const invite = $('invite-wrap');
-            if (invite) {
-                if (isHostLobby && typeof shareRoomHTML === 'function' && room.code) {
-                    const joinUrl = location.origin + location.pathname + '?room=' + room.code;
-                    invite.hidden = false;
-                    invite.innerHTML = shareRoomHTML(room.code, joinUrl);
-                } else {
-                    invite.hidden = true;
-                    invite.innerHTML = '';
-                }
-            }
-            const linkWrap = $('watch-link-wrap');
-            if (linkWrap) {
-                // Extra TV scoreboard: useful from either host, so a second screen
-                // can watch while the phone captains the room.
-                linkWrap.hidden = !isHostLobby;
-                const btn = $('watch-link-btn');
-                if (btn && isHostLobby) {
-                    const boardUrl = location.origin + location.pathname + '?tv=' + room.code;
-                    btn.onclick = () => {
-                        if (typeof copyRoomLink === 'function') copyRoomLink(boardUrl, btn);
-                        else {
-                            try { navigator.clipboard.writeText(boardUrl); } catch (_) {}
-                        }
-                    };
-                }
-            }
+            fillHostInvite();
         }
         publish();
+    }
+
+    // Join link for anyone already in the room (host TV, host phone, or a joining
+    // phone). The person with the group chat open is often not the host.
+    function joinInviteHTML(code) {
+        if (typeof shareRoomHTML !== 'function' || !code) return '';
+        const c = String(code).toUpperCase();
+        const joinUrl = location.origin + location.pathname + '?room=' + c;
+        return shareRoomHTML(c, joinUrl);
+    }
+
+    function fillHostInvite() {
+        const isHostLobby = room.mode === 'tv' || room.mode === 'host';
+        const invite = $('invite-wrap');
+        if (invite) {
+            if (isHostLobby && room.code) {
+                invite.hidden = false;
+                invite.innerHTML = joinInviteHTML(room.code);
+            } else {
+                invite.hidden = true;
+                invite.innerHTML = '';
+            }
+        }
+        const linkWrap = $('watch-link-wrap');
+        if (linkWrap) {
+            linkWrap.hidden = !isHostLobby;
+            const btn = $('watch-link-btn');
+            if (btn && isHostLobby && room.code) {
+                const boardUrl = location.origin + location.pathname + '?tv=' + room.code;
+                btn.onclick = () => {
+                    if (typeof copyRoomLink === 'function') copyRoomLink(boardUrl, btn);
+                    else {
+                        try { navigator.clipboard.writeText(boardUrl); } catch (_) {}
+                    }
+                };
+            }
+        }
+    }
+
+    function fillGuestInvite(code) {
+        const wrap = $('guest-invite-wrap');
+        if (!wrap) return;
+        // Joining phones (and host-and-play, which also shows remote-start) get
+        // Copy/Share so they can pull more people in without the TV QR.
+        const show = (room.mode === 'phone' || room.mode === 'host') && code;
+        if (!show) {
+            wrap.hidden = true;
+            wrap.innerHTML = '';
+            return;
+        }
+        wrap.hidden = false;
+        wrap.innerHTML = joinInviteHTML(code);
     }
 
     const room = RetroRooms.connect('bouncingbabies-v2-', {

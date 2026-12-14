@@ -224,6 +224,12 @@ let sfxGain;
             text('start-hint', captain ? (hostplay || remote ? 'Your playfield is on this screen. Tap ← or → to move your net.'
                 : 'Watch your playfield on the TV. Tap ← or → to move your net.')
                 : 'Waiting for ' + (lead?.name || 'the captain') + ' to start.');
+            const code = room.code || state.roomCode || '';
+            if (hostplay || room.mode === 'tv') fillHostInvite();
+            fillGuestInvite(code);
+        } else {
+            const gi = $('guest-invite-wrap');
+            if (gi) { gi.hidden = true; gi.innerHTML = ''; }
         }
         // The captain's device speaks the room's commentary lines — whoever
         // they are about.
@@ -335,35 +341,57 @@ let sfxGain;
             phase = 'lobby';
             text('room-code', room.code);
             room.qr($('qr'));
-            // Host lobby (TV or host-and-play): Copy/Share for remote joiners.
-            const isHostLobby = room.mode === 'tv' || room.mode === 'host';
-            const invite = $('invite-wrap');
-            if (invite) {
-                if (isHostLobby && typeof shareRoomHTML === 'function' && room.code) {
-                    const joinUrl = location.origin + location.pathname + '?room=' + room.code;
-                    invite.hidden = false;
-                    invite.innerHTML = shareRoomHTML(room.code, joinUrl);
-                } else {
-                    invite.hidden = true;
-                    invite.innerHTML = '';
-                }
-            }
-            const linkWrap = $('watch-link-wrap');
-            if (linkWrap) {
-                linkWrap.hidden = !isHostLobby;
-                const btn = $('watch-link-btn');
-                if (btn && isHostLobby) {
-                    const boardUrl = location.origin + location.pathname + '?tv=' + room.code;
-                    btn.onclick = () => {
-                        if (typeof copyRoomLink === 'function') copyRoomLink(boardUrl, btn);
-                        else {
-                            try { navigator.clipboard.writeText(boardUrl); } catch (_) {}
-                        }
-                    };
-                }
-            }
+            fillHostInvite();
         }
         publish();
+    }
+
+    function joinInviteHTML(code) {
+        if (typeof shareRoomHTML !== 'function' || !code) return '';
+        const c = String(code).toUpperCase();
+        const joinUrl = location.origin + location.pathname + '?room=' + c;
+        return shareRoomHTML(c, joinUrl);
+    }
+
+    function fillHostInvite() {
+        const isHostLobby = room.mode === 'tv' || room.mode === 'host';
+        const invite = $('invite-wrap');
+        if (invite) {
+            if (isHostLobby && room.code) {
+                invite.hidden = false;
+                invite.innerHTML = joinInviteHTML(room.code);
+            } else {
+                invite.hidden = true;
+                invite.innerHTML = '';
+            }
+        }
+        const linkWrap = $('watch-link-wrap');
+        if (linkWrap) {
+            linkWrap.hidden = !isHostLobby;
+            const btn = $('watch-link-btn');
+            if (btn && isHostLobby && room.code) {
+                const boardUrl = location.origin + location.pathname + '?tv=' + room.code;
+                btn.onclick = () => {
+                    if (typeof copyRoomLink === 'function') copyRoomLink(boardUrl, btn);
+                    else {
+                        try { navigator.clipboard.writeText(boardUrl); } catch (_) {}
+                    }
+                };
+            }
+        }
+    }
+
+    function fillGuestInvite(code) {
+        const wrap = $('guest-invite-wrap');
+        if (!wrap) return;
+        const show = (room.mode === 'phone' || room.mode === 'host') && code;
+        if (!show) {
+            wrap.hidden = true;
+            wrap.innerHTML = '';
+            return;
+        }
+        wrap.hidden = false;
+        wrap.innerHTML = joinInviteHTML(code);
     }
 
     const room = RetroRooms.connect('bouncingbabies-ps-', {

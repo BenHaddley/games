@@ -100,7 +100,7 @@
     <script defer src="retro-rooms.js?v=6"></script>
     <script defer src="bouncingbabies-play.js?v=13"></script>
     <script defer src="bouncingbabies-mirror.js?v=1"></script>
-    <script defer src="bouncingbabies.js?v=32"></script>
+    <script defer src="bouncingbabies.js?v=33"></script>
 </head>
 <body>
     <main>
@@ -122,9 +122,7 @@
                 <div id="qr" hidden></div>
                 <div><p>Room code</p><strong id="room-code"></strong></div>
             </div>
-            <!-- Invite chrome for the host device only (lobby is hidden on joining phones).
-                 Use buttons, not a bare <a>: iOS long-press on links offers "Send Link" and
-                 reads like a stray page control. -->
+            <!-- Host invite: join Copy/Share + optional scoreboard copy. Buttons, not bare <a>. -->
             <div id="invite-wrap" hidden></div>
             <p id="watch-link-wrap" class="help" hidden>
                 <button type="button" id="watch-link-btn" class="primary" style="width:100%">📺 Copy scoreboard link for a TV</button>
@@ -136,6 +134,10 @@
             <h2>Ready to catch?</h2>
             <p id="brief-roster" class="help arcade-roster"></p>
             <p id="start-hint" class="help">Watch your playfield on the TV. Tap ← or → to move your net.</p>
+            <!-- Joining phones land here: they must be able to forward the room to friends
+                 who can't see the TV (same reason shareRoomHTML is on every guest lobby
+                 in the party games — the person with the group chat is rarely the host). -->
+            <div id="guest-invite-wrap" hidden></div>
             <div class="actions"><button type="button" id="start" class="primary">Start rescue</button></div>
         </section>
         <section id="game" hidden>
