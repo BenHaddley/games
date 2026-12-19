@@ -526,32 +526,59 @@ invented**: if a price could not be verified from a live source, the item is not
 
 ## Bouncing Babies netcode
 
-Three devices on three continents made this game "unplayable" while it was fine on one wifi, so
-its sync is specified and **tested by a simulator**, not by eye. Full story and numbers:
-[llmwiki/bouncingbabies-network.md](llmwiki/bouncingbabies-network.md). What a future change must not break:
+Three devices on three continents made this game "unplayable" while it was fine on one wifi. So
+**each phone owns its own rescue**, and its sync is tested by a simulator, not by eye. Full story,
+protocol and numbers: [llmwiki/bouncingbabies-network.md](llmwiki/bouncingbabies-network.md). What
+a future change must not break:
 
-- **The TV host owns the game; every other screen draws a replay.** `bouncingbabies-mirror.js` (pure,
-  no DOM, wall clock passed in) turns the host's keyframes + tiny `move` frames into the world to draw at
-  a chosen sim time `R`. A **spectator** trails the host by a measured *playout delay* (a jitter buffer)
-  so it never guesses a catch; a **phone** runs *ahead* by its up-link delay and applies its own taps at
-  once (`mirror.tap`), reconciling when the host's keyframe + `ack` arrive.
-- **`BouncingBabies.step()` must stay step-size independent.** It settles each event (launch, landing,
-  end of a catch window, end of a wave) at its own exact time, so a 60fps host and a mirror fast-forwarding
-  a whole second agree to the pixel. Never stamp anything with the frame's `game.time` — use the event's
-  time. `unit/bouncingbabies.test.js` ("however its steps are sliced") is the guard; the only input that can
-  differ is `move()`, so callers that must agree step to the same instant first.
-- **No spectator pings, no full broadcast per tap.** A net move is one 65-byte `room.broadcast` frame, a
-  ping reply is a `room.sendFrame` to that phone only, full views are keyframes throttled to 250ms.
-- **`sim/bouncingbabies-net.js`** runs the real page scripts (from `bouncingbabies.html`'s `<script>` tags)
-  in `vm` sandboxes on a virtual clock behind a latency/jitter/loss/bandwidth model, with a bot "human"
-  on the phone, and scores each screen against the host's truth. `unit/bouncingbabies-net.test.js` asserts
-  the result (and fails on the pre-fix code). **Run it before touching `step()`, the mirror, `publish()` or
-  `command()`**: `node sim/bouncingbabies-net.js`; compare with older code via `BB_SIM_ROOT=<checkout>`.
-  `tests/bouncingbabies.e2e.spec.js` also runs a real 3-device room with 120ms injected into every
-  WebRTC data channel.
-- `retro-rooms.js` gained an additive `broadcast(frame)`; `window.bbMirror()` is a test hook, like `window.bb`.
-- `bouncingbabies-mirror.js` is Bouncing Babies' own file, **not** in `scripts/stamp-shared-token.js`'s
-  shared list - bump its `?v=` in `bouncingbabies.html` when you change it.
+- **Only a phone's own reports finish or fail it.** The host never steps a phone's sim. It used to,
+  between reports, and ended rounds on misses that never happened.
+- **Big screens replay, they do not predict**: `bouncingbabies-mirror.js` (pure) draws each pilot
+  `TV_LAG_MS` behind their reports.
+- **The fastest race time wins** (`game.time`), not the first report: see `decided()`.
+- **`BouncingBabies.step()` must stay step-size independent.** It settles each event at its own
+  exact time, so a phone at 60fps and a replay fast-forwarding a second agree to the pixel. Never
+  stamp anything with the frame's `game.time` — use the event's time.
+- **Run `node --test unit/bouncingbabies*.test.js` after touching `step()`, the mirror, `publish()`
+  or `command()`.** `sim/bouncingbabies-net.js` runs the real page scripts on a virtual clock behind
+  a latency/jitter/loss model; `sim/bouncingbabies-rounds.js` plays whole rounds on it.
+- `retro-rooms.js` has `toViewers(frame)` (spectator TVs only). `window.bbReplays()` is a test hook,
+  like `window.bb`.
+- `bouncingbabies-mirror.js` is Bouncing Babies' own file, **not** in
+  `scripts/stamp-shared-token.js`'s shared list - bump its `?v=` in `bouncingbabies.html`.
+
+## Bouncing Babies sequences
+
+`bouncingbabies-play.js` guarantees, and `unit/bouncingbabies.test.js` checks:
+
+- two catches in different lanes are at least `gap` apart, and **end to end at least `TWO_LANES`**
+  (two presses), also after a miss delays the schedule; no four seconds asks for more than 9 presses;
+- no two babies ever reach a net position within `STAGGER`, so each bounces and flies on its own.
+
+"A bot can catch it" is not the same as playable: a zig-zag that passed that test wanted 2.2 presses
+a second and could not be done. Bounce height and time depend on the launch window (`BOUNCE_LIFT`,
+time = sqrt of height; four windows), so ask `offsetsFor(game, h)` when a baby lands. The zig-zag
+wave (4) is the exception: everyone bounces to the same beat (slower, `ZIGZAG_PACE`), in threes with
+a breather. A launch is timed off the PREVIOUS baby's bounces using the NEXT baby's window (`after`
+in `planWave`).
+
+## Bouncing Babies presentation
+
+`bouncingbabies-art.js` (renderer), `-sound.js` (music, effects, speech), `-intro.js` (the
+briefing), `-chief.js` (the puppet who gives it) and `bouncingbabies.css`. All art and tunes are
+original and made in code. Bump each file's `?v=` when you change it; none are in the shared stamp
+list.
+
+- **The simulator reads the pictures.** The head of `bouncingbabies-art.js` lists the drawing calls
+  it depends on (frame-opening rect, lane bar, `pointFor` once per baby, caption text). Keep them.
+- **The briefing is directed by one device** (solo, host-and-play or the TV), which speaks and
+  publishes only `intro: <scene number>`; every screen draws the scene itself. No sim may be stepped
+  during it. The full briefing plays only when someone new is aboard; a repeat crew gets the
+  countdown.
+- **Speech:** always go through `BBSound.say` - it picks the voice, strips emoji, never chops the
+  line being said (unless `urgent`), and reports lines that were never heard.
+- **Lip sync** follows `BBSound.speech` (mouth shapes planned from the words, restarted at each
+  sentence, paced from how long the voice really takes). Gestures are `cues` on each scene.
 
 ## Plump Trek specifics
 

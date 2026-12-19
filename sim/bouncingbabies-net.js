@@ -1,30 +1,15 @@
 // Bouncing Babies over a bad network, without a network.
 //
-//   node sim/bouncingbabies-net.js                 # every profile, one table
-//   node sim/bouncingbabies-net.js --profile=nz    # one profile, detail
-//   node sim/bouncingbabies-net.js --seconds=60 --seed=7 --viewer=nz
+// The real scripts the page loads (read straight out of bouncingbabies.html's <script> tags, so a
+// new file added there is picked up) run UNMODIFIED, one vm sandbox per device, on one shared
+// VIRTUAL clock. Only the plumbing under them is faked: the DOM, PeerJS (hostPeer/joinPeer + a
+// wire that has latency, jitter, loss with head-of-line blocking, and a bandwidth queue) and a few
+// common.js helpers. That makes a long multi-continent game take seconds of CPU and be exactly
+// reproducible from a seed. A bot "human" plays each phone using ONLY what that phone's screen
+// shows. What each screen DRAWS is logged by wrapping BouncingBabies.pointFor().
 //
-// The real scripts the page loads (retro-rooms.js, bouncingbabies-play.js,
-// bouncingbabies.js — read straight out of bouncingbabies.html's <script> tags,
-// so a new file added there is picked up) run UNMODIFIED, one vm sandbox per
-// device, on one shared VIRTUAL clock. Only the plumbing under them is faked:
-// the DOM, PeerJS (hostPeer/joinPeer + a wire that has latency, jitter, loss
-// with head-of-line blocking, and a bandwidth queue) and a few common.js
-// helpers. That makes a 60-second three-continent game take ~1s of CPU and be
-// exactly reproducible from a seed.
-//
-// WHAT IS MEASURED is what each screen actually DRAWS: draw() asks
-// BouncingBabies.pointFor() for every baby on every frame, so wrapping that one
-// function logs the position every screen showed, the sim time it was showing,
-// and which board it was on — with no hooks in the game itself. The host TV's
-// own drawing is the truth; every other screen is scored against it at the same
-// wall-clock instant. A bot "human" plays the phone using ONLY what that phone's
-// screen shows (the net it sees, the babies it sees), with a human reaction
-// time, so input lag costs it real catches.
-//
-// Why a sim and not a real room: the failure is a function of latency, and two
-// browsers on one machine have none (they connect 🏠 over loopback). The e2e
-// suite can't reproduce Minnesota ↔ New Zealand; this can, on demand, in CI.
+// Why a sim and not a real room: the failure is a function of latency, and two browsers on one
+// machine have none. bouncingbabies-rounds.js plays and scores whole rounds with this.
 'use strict';
 const vm = require('node:vm');
 const fs = require('node:fs');
@@ -195,7 +180,7 @@ function makeContext(dev) {
     const id = ctxSerial++;
     return {
         id, fillStyle: '', font: '', textAlign: '', globalAlpha: 1, lane: null, board: -1,
-        save() {}, restore() {}, fillText(text) { dev.onText(this, String(text)); },
+        save() {}, restore() {}, drawImage() {}, setTransform() {}, fillText(text) { dev.onText(this, String(text)); },
         fillRect(x, y, w, h) {
             // draw() always opens a frame with one full-canvas black rect.
             if (w === 320 && h === 200 && x === 0 && y === 0) dev.onFrameStart(this);
@@ -231,7 +216,7 @@ const PRELUDE = `
 
 // The page's own local scripts, in order, minus the shared files that are faked here.
 function pageScripts(htmlFile) {
-    const faked = new Set(['common.js', 'p2p.js', 'audio.js']);
+    const faked = new Set(['common.js', 'p2p.js', 'audio.js', 'fx.js']);
     return [...read(htmlFile).matchAll(/<script[^>]*\ssrc="([^"?]+)(?:\?[^"]*)?"[^>]*>/g)]
         .map(m => m[1]).filter(src => !/^https?:/.test(src) && !faked.has(src));
 }
@@ -378,6 +363,14 @@ function makeDevice(world, hub, name, opts = {}) {
             BB.step = function (game, dt) {
                 const events = stepFn.call(this, game, dt);
                 dev.steps.push({ w: world.now, gt: game.time, dt });
+                // for comparisons: the worlds this device stepped, and what happened in them
+                (dev.games = dev.games || new Set()).add(game);
+                dev.lastGame = game;
+                for (const e of events) {
+                    if (e === 'miss') game.__misses = (game.__misses || 0) + 1;
+                    if (e === 'bounce') game.__bounces = (game.__bounces || 0) + 1;
+                    if (e === 'won') game.__wonAt = world.now;
+                }
                 return events;
             };
             const moveFn = BB.move;
@@ -408,7 +401,9 @@ function makeDevice(world, hub, name, opts = {}) {
 // Sees only the phone's own picture, reacts a beat late, can tap about six times
 // a second. Aims the net at the baby that lands soonest. Nothing smarter: a bot
 // that cheated (read the host's state) would hide exactly the lag being measured.
-function attachHuman(dev, { reactMs = 210, reactSd = 40, tapGapMs = 160 } = {}) {
+// `slip`: how often the player simply fails to go for a landing (a person, not the network).
+function attachHuman(dev, { reactMs = 210, reactSd = 40, tapGapMs = 160, slip = 0 } = {}) {
+    const ignored = new Map();
     const frames = [];        // what the screen showed, with the wall time it was shown
     let current = null;
     let lastTap = -1e9;
@@ -431,6 +426,11 @@ function attachHuman(dev, { reactMs = 210, reactSd = 40, tapGapMs = 160 } = {}) 
         if (!seen || seen.lane === null || now - lastTap < tapGapMs) return;
         const next = seen.babies.sort((a, b) => a.due - b.due)[0];
         if (!next || next.leg === seen.lane) return;
+        if (slip) {
+            const key = next.born + '|' + next.leg;
+            if (!ignored.has(key)) ignored.set(key, dev.world.rand() < slip);
+            if (ignored.get(key)) return;
+        }
         react = Math.max(80, reactMs + dev.world.gauss() * reactSd);
         lastTap = now;
         dev.tap(next.leg > seen.lane ? 1 : -1);
@@ -465,7 +465,8 @@ function runScenario(config = {}) {
     const devs = specs.map((spec, i) => {
         const dev = makeDevice(world, hub, spec.name, {
             role: spec.role, slot: spec.slot, frameMs: spec.frameMs, jankP: spec.jankP, jankMs: spec.jankMs,
-            storage: { 'bouncingbabies-intro': 'off' }, name: spec.name, clockOffset: 1e5 * (i + 1) + 777 * i
+            storage: { 'bouncingbabies-intro': 'off' }, name: spec.name,
+            clockOffset: 1e5 * (i + 1) + 777 * i
         });
         dev.profile = typeof spec.profile === 'string' ? PROFILES[spec.profile] : spec.profile;
         dev.spec = spec;
@@ -479,146 +480,29 @@ function runScenario(config = {}) {
     tv.click('host-tv');
     settle(300);
     for (const v of by('viewer')) { v.window.bb.vcode = 'ABCD'; v.window.bbWatch(); }
-    for (const p of by('phone')) { p.window.bb.name = p.name; p.window.bb.code = 'ABCD'; p.window.bbJoin(); }
+    for (const p of by('phone')) {
+        const join = () => { p.window.bb.name = p.name; p.window.bb.code = 'ABCD'; p.window.bbJoin(); };
+        if (p.spec.joinAfter) world.after(p.spec.joinAfter, join); else join();
+    }
     settle(3000);
     const phones = by('phone');
-    if (phones[0]) phones[0].click('start');
+    for (const p of phones) p.click('start');     // only the captain's press counts
     for (const p of phones) if (p.spec.human !== false) attachHuman(p, config.human);
     const startedAt = world.now;
-    settle(seconds * 1000);
-    return analyse({ world, hub, devs, tv, startedAt, config });
+    if (config.until) {
+        while (world.now - startedAt < seconds * 1000 && !config.until(devs)) settle(50);
+    } else settle(seconds * 1000);
+    return analyse({ hub, devs });
 }
 
-// ── scoring ─────────────────────────────────────────────────────────────────
-function pct(sorted, q) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 0; }
-
-function bySeries(samples, boardOf) {
-    const map = new Map();
-    for (const s of samples) {
-        const key = boardOf(s) + '|' + s.born;
-        if (!map.has(key)) map.set(key, []);
-        map.get(key).push(s);
-    }
-    return map;
-}
-
-function interp(series, at, field, by = 'w') {
-    // series sorted by `by`; linear interpolation of `field`, null outside the series
-    let lo = 0, hi = series.length - 1;
-    if (!series.length || at < series[0][by] || at > series[hi][by]) return null;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (series[mid][by] <= at) lo = mid; else hi = mid; }
-    const a = series[lo], b = series[hi];
-    if (b[by] === a[by]) return a[field];
-    return a[field] + (b[field] - a[field]) * (at - a[by]) / (b[by] - a[by]);
-}
-
-function clusters(texts, prefix) {
-    // count distinct MISS splats per board: a splat redraws for ~.5s
-    const out = [];
-    const last = new Map();
-    for (const t of texts) {
-        if (!t.text.startsWith(prefix)) continue;
-        if (!last.has(t.board) || t.w - last.get(t.board) > 700) out.push({ w: t.w, board: t.board });
-        last.set(t.board, t.w);
-    }
-    return out;
-}
-
-function analyse({ world, hub, devs, tv, startedAt, config }) {
-    const truthBoard = s => s.board;
-    const truth = bySeries(tv.samples, truthBoard);
-    for (const arr of truth.values()) arr.sort((a, b) => a.w - b.w);
-    const report = { config: { seconds: config.seconds ?? 45, seed: config.seed ?? 1 }, devices: {}, warnings: [...hub.seen.warn] };
-
-    for (const dev of devs) {
-        if (dev === tv) continue;
-        // a phone shows only its own pilot, whose board index on the TV is its slot
-        const boardOf = dev.spec.role === 'phone' ? () => dev.spec.slot : s => s.board;
-        const mine = bySeries(dev.samples, boardOf);
-        // The host's truth is indexed by SIM time, because a spectator deliberately
-        // shows the past and a phone deliberately shows the future: neither should be
-        // scored on "where is the baby on the host's screen right now".
-        let frames = 0, jumps = 0, backward = 0, stalls = 0;
-        const wrong = [], rates = [], steps = [], lags = [];
-        for (const [key, arr] of mine) {
-            arr.sort((a, b) => a.w - b.w);
-            const ref = truth.get(key);
-            if (!ref) continue;
-            const byGt = ref.slice().sort((a, b) => a.gt - b.gt);
-            let prev = null;
-            for (const s of arr) {
-                const hx = interp(byGt, s.gt, 'x', 'gt');
-                const hw = interp(ref, s.w, 'gt', 'w');
-                if (hx === null) { prev = null; continue; }
-                frames++;
-                const off = s.x - hx;                       // this frame: how far the baby is from where it REALLY was at this sim time
-                wrong.push(Math.abs(off));
-                if (hw !== null) lags.push((s.gt - hw) * 1000);   // ms ahead(+)/behind(-) of the host's own clock
-                if (prev && s.w - prev.w < 60) {
-                    const jump = Math.abs(off - prev.off);   // a correction the sim-time progress does not explain
-                    steps.push(jump);
-                    if (jump > 2) jumps++;
-                    if (s.x < prev.x - .01) backward++;
-                    const rate = (s.gt - prev.gt) / ((s.w - prev.w) / 1000);
-                    rates.push(rate);
-                    if (rate < .5 || rate > 1.8) stalls++;   // time stood still, or lurched
-                }
-                prev = { w: s.w, x: s.x, gt: s.gt, off };
-            }
-        }
-        wrong.sort((a, b) => a - b); steps.sort((a, b) => a - b); lags.sort((a, b) => a - b);
-        rates.sort((a, b) => a - b);
-        const mean = a => a.reduce((s, v) => s + v, 0) / (a.length || 1);
-        // MISS splats: those on this screen that the host never had, and vice versa
-        const hostMiss = clusters(tv.texts, 'MISS');
-        const devMiss = clusters(dev.texts, 'MISS');
-        const norm = m => (dev.spec.role === 'phone' ? dev.spec.slot : m.board);
-        const phantom = devMiss.filter(m => !hostMiss.some(h => h.board === norm(m) && Math.abs(h.w - m.w) < 900)).length;
-        const lost = hostMiss.filter(h => (dev.spec.role !== 'phone' || h.board === dev.spec.slot)
-            && !devMiss.some(m => norm(m) === h.board && Math.abs(h.w - m.w) < 900)).length;
-        // SAVED counter must never go down
-        let savedDips = 0;
-        const lastSaved = new Map();
-        for (const t of dev.texts) {
-            const m = /^SAVED (\d+)/.exec(t.text);
-            if (!m) continue;
-            const n = Number(m[1]);
-            if (lastSaved.has(t.board) && n < lastSaved.get(t.board)) savedDips++;
-            lastSaved.set(t.board, n);
-        }
-        report.devices[dev.name] = {
-            role: dev.spec.role, profile: dev.spec.profile, frames,
-            jumps, jumpsPerMin: Math.round(jumps / ((config.seconds ?? 45) / 60)), backward, stalls,
-            wrongP50: +pct(wrong, .5).toFixed(2), wrongP95: +pct(wrong, .95).toFixed(2), wrongMax: +(wrong[wrong.length - 1] || 0).toFixed(1),
-            jumpP95: +pct(steps, .95).toFixed(2), jumpMax: +(steps[steps.length - 1] || 0).toFixed(1),
-            lagMeanMs: Math.round(mean(lags)), lagSpreadMs: Math.round(pct(lags, .95) - pct(lags, .05)),
-            rateP05: +pct(rates, .05).toFixed(3), rateP95: +pct(rates, .95).toFixed(3),
-            phantomMiss: phantom, lostMiss: lost, savedDips,
-            netEchoMs: netEcho(dev)
-        };
-    }
-
-    // the player's score, as the host saw it
-    const tvSaved = tv.texts.filter(t => /^SAVED/.test(t.text));
-    const finalSaved = new Map(), finalWave = new Map();
-    for (const t of tvSaved) finalSaved.set(t.board, Number(t.text.split(' ')[1]));
-    for (const t of tv.texts.filter(x => /^WAVE/.test(x.text))) finalWave.set(t.board, Number(t.text.split(' ')[1]));
-    report.game = { saved: Object.fromEntries(finalSaved), wave: Object.fromEntries(finalWave), hostMisses: clusters(tv.texts, 'MISS').length };
-
-    // the wire
-    const wire = {};
-    for (const [key, s] of hub.linkStats) {
-        const lat = s.latencies.slice().sort((a, b) => a - b);
-        wire[key] = { messages: s.messages, perSec: +(s.messages / (config.seconds ?? 45)).toFixed(1), kBps: +(s.bytes / 1000 / (config.seconds ?? 45)).toFixed(1),
-            maxBytes: s.maxBytes, maxQueueMs: Math.round(s.maxQueueMs), p50: Math.round(pct(lat, .5)), p99: Math.round(pct(lat, .99)), max: Math.round(lat[lat.length - 1] || 0) };
-    }
-    report.wire = wire;
-    report.publishes = hub.sent.filter(m => m.direction === 'down' && m.type === 'view').length;
-    report.cpuMs = Object.fromEntries(devs.map(d => [d.name, Math.round(d.perf)]));
-    report._devs = devs;
-    report._hub = hub;
+// ── what came of it ─────────────────────────────────────────────────────────
+function analyse({ hub, devs }) {
+    const report = { devices: {}, warnings: [...hub.seen.warn], _devs: devs, _hub: hub };
+    for (const dev of devs) report.devices[dev.name] = { netEchoMs: netEcho(dev) };
     return report;
 }
+
+function pct(sorted, q) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 0; }
 
 // How long between a tap and the net moving on the phone's own screen.
 function netEcho(dev) {
@@ -633,18 +517,3 @@ function netEcho(dev) {
 }
 
 module.exports = { runScenario, PROFILES, makeWorld, makeLink, pack, pageScripts };
-
-// ── command line ────────────────────────────────────────────────────────────
-if (require.main === module) {
-    const args = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')).map(([k, v]) => [k, v ?? true]));
-    const names = args.profile ? [args.profile] : Object.keys(PROFILES);
-    const seconds = Number(args.seconds) || 45;
-    for (const profile of names) {
-        const r = runScenario({ profile, viewer: args.viewer, seconds, seed: Number(args.seed) || 1 });
-        console.log('\n━━ ' + profile + ' — ' + PROFILES[profile].label + ' ━━');
-        console.table(r.devices);
-        if (args.profile || args.wire) { console.log('game', JSON.stringify(r.game)); console.table(r.wire); }
-        else console.log('game', JSON.stringify(r.game), ' publishes:', r.publishes);
-        if (r.warnings.length) console.log('warnings:', r.warnings.join('; '));
-    }
-}

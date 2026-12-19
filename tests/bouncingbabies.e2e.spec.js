@@ -14,6 +14,11 @@ test('tvsimulation self-plays a round to the results board with no errors', asyn
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
 
+    // The first bot never misses, so a round runs all five waves: play it at four times the speed.
+    await page.addInitScript(() => {
+        const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = callback => raf(now => callback(now * 4));
+    });
     await page.setViewportSize(TV);
     await page.goto('/bouncingbabies.html?mode=tvsimulation&players=4');
 
@@ -21,6 +26,7 @@ test('tvsimulation self-plays a round to the results board with no errors', asyn
     await expect(page.locator('#boards .arcade-boards, #boards')).toBeVisible({ timeout: 30_000 });
     // The round ends in the results screen (briefly, then a fresh flight starts).
     await expect(page.locator('#results')).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator('#standings li').first()).toContainText('Cleared in');
     expect(errors, 'no console/page errors during a full simulated round').toEqual([]);
 });
 
@@ -108,15 +114,15 @@ test('on iOS the Left/Right labels are part of the button, not separately select
 });
 
 // A real room across a slow link. Every WebRTC data channel on the TV and the phone delays what
-// it sends by 120ms, so a tap and its echo take ~240ms round trip - Minnesota to New Zealand
-// without leaving the machine. (Order is preserved: the channel is reliable and ordered, and so
-// is a FIFO of equal timers.)
+// it sends by 120ms, so anything that had to ask the host first would take ~240ms - Minnesota to
+// New Zealand without leaving the machine. (Order is preserved: the channel is reliable and
+// ordered, and so is a FIFO of equal timers.)
 const lag = ms => `(() => {
     const send = RTCDataChannel.prototype.send;
     RTCDataChannel.prototype.send = function (data) { setTimeout(() => { try { send.call(this, data); } catch (_) {} }, ${ms}); };
 })();`;
 
-test('over a 240ms round trip the phone\'s net answers at once and the spectator stays in step', async ({ browser }) => {
+test('over a slow link the phone\'s net answers at once, and the big screens replay it', async ({ browser }) => {
     test.setTimeout(180_000);
     const errors = [];
     const watch = (name, page) => {
@@ -152,46 +158,54 @@ test('over a 240ms round trip the phone\'s net answers at once and the spectator
     await expect(laptop.locator('#lobby')).toBeVisible({ timeout: 45_000 });
     await phone.locator('#start').click();
     await expect(phone.locator('#pad')).toBeVisible({ timeout: 45_000 });
+    await expect(phone.locator('#scoreline')).toContainText('Net left');
 
-    // the phone measured its up-link: the lag we injected is really there
-    await expect.poll(() => phone.evaluate(() => { const m = window.bbMirror && window.bbMirror(); return m ? m.stats.rtt : null; }), { timeout: 30_000 }).toBeGreaterThan(200);
-
-    // one tap: the net is in the new lane THIS INSTANT, not a round trip from now
-    const lanes = await phone.evaluate(async () => {
-        const m = window.bbMirror();
-        const before = m.laneOf();
+    // two taps: the net is across THIS INSTANT, not a round trip from now
+    const line = await phone.evaluate(() => new Promise(resolve => {
         const right = document.querySelector('.move[data-delta="1"]');
         right.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
-        const afterOne = m.laneOf();
         right.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
-        // the second tap comes before the host could possibly have answered the first
-        return { before, afterOne, afterTwo: m.laneOf() };
-    });
-    expect(lanes.before).toBe(0);
-    expect(lanes.afterOne, 'the first tap moved the net with no round trip').toBe(1);
-    expect(lanes.afterTwo, 'a second tap before any echo carries on across to the far lane').toBe(2);
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.getElementById('scoreline').textContent)));
+    }));
+    expect(line).toContain('Net right');
 
-    // let the round run: the host hears the taps a moment later and agrees
-    await phone.waitForTimeout(4000);
-    const state = await Promise.all([
-        phone.evaluate(() => { const m = window.bbMirror(); return { lane: m.laneOf(), pending: m._m.pilots.get(m._m.selfId).pending.length, resyncs: m.stats.resyncs, rtt: m.stats.rtt }; }),
-        laptop.evaluate(() => { const m = window.bbMirror(); return { pilots: m._m.pilots.size, delay: m.stats.delay, time: m.time, keyframes: m.stats.keyframes }; })
-    ]);
-    expect(state[0].lane, 'the host kept the lane the phone predicted').toBe(2);
-    expect(state[0].pending, 'the host acknowledged both taps').toBe(0);
-    expect(state[1].pilots, 'the spectator mirrors the phone\'s pilot').toBe(1);
-    expect(state[1].keyframes, 'the spectator is receiving keyframes').toBeGreaterThan(3);
-    expect(state[1].time).toBeGreaterThan(1);
+    // and both big screens' replays arrive at the same place a moment later
+    for (const screen of [tv, laptop]) {
+        await expect.poll(() => screen.evaluate(() => [...window.bbReplays().values()].map(r => r.world?.lane)), { timeout: 20_000 }).toEqual([2]);
+    }
     expect(errors, 'no console or page errors on any device').toEqual([]);
     await tvCtx.close();
     await phoneCtx.close();
 });
 
 // ── the scoreboard link is its own state (Big screen) ─────────────────────────────────────
-// Same behaviour as the phone-side page (see bouncingbabies-phoneside.e2e.spec.js): ?tv=CODE
-// declares the device the Big screen, shows ONE connecting card instead of the home menu,
+// ?tv=CODE declares the device the Big screen, shows ONE connecting card instead of the home menu,
 // retries by itself, and can fall back to the menu with the code already filled in.
 const freshCode = () => Array.from({ length: 4 }, () => 'BCDFGHJKLMNPQRSTVWXZ'[Math.floor(Math.random() * 20)]).join('');
+
+test('a ?tv= link to a live room goes straight to the scoreboard, never the menu', async ({ browser }) => {
+    const host = await browser.newPage({ viewport: TV });
+    await host.goto('/bouncingbabies.html');
+    await host.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect(host.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    const code = await host.evaluate(() => window.roomCode);
+
+    const tv = await browser.newPage({ viewport: TV });
+    // the menu must not be on screen at ANY point: sample it from the first frame onward
+    await tv.addInitScript(() => {
+        window.__menuSeen = false;
+        document.addEventListener('DOMContentLoaded', () => {
+            const menu = document.getElementById('menu');
+            const look = () => { if (!menu.hidden) window.__menuSeen = true; };
+            new MutationObserver(look).observe(menu, { attributes: true, attributeFilter: ['hidden'] });
+            look();
+        });
+    });
+    await tv.goto('/bouncingbabies.html?tv=' + code);
+    await expect(tv.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    await expect(tv.locator('#watching')).toBeHidden();
+    expect(await tv.evaluate(() => window.__menuSeen), 'the home menu never flashed up').toBe(false);
+});
 
 test('a ?tv= link to a room that is not there shows a connecting card, keeps trying, and can fall back to the menu', async ({ browser }) => {
     const code = freshCode();

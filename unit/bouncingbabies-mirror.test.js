@@ -1,15 +1,10 @@
-// The phone's and the spectator's replay of the host's world (bouncingbabies-mirror.js),
-// driven directly - no page, no PeerJS, a virtual clock - against a stand-in host.
+// A big screen's delayed replay of a rescue (bouncingbabies-mirror.js), driven directly - no page,
+// no PeerJS, a virtual clock - against a stand-in for the phone that owns the game.
 //
-// What these pin down, each of which was a real defect in the first version:
-//  • a spectator draws EXACTLY where the host had the baby (not "close"), over a laggy link;
-//  • a phone's tap moves its own net at once, and a second tap before any echo still counts
-//    (the old nudge() computed from the last published lane, so the net could not cross
-//    two lanes in under two round trips);
-//  • the clock never runs backward and never slews more than a few percent (the old one
-//    steered ±20% off a single noisy ping);
-//  • a correction glides instead of jumping;
-//  • the phone's clock follows the fastest UP-link, not the lowest round trip.
+// What these pin down:
+//  • the screen draws EXACTLY where the phone had the baby (not "close"), over a laggy link;
+//  • the clock never runs backward and never slews more than a few percent;
+//  • a correction glides instead of jumping.
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const G = require('../bouncingbabies-play.js');
@@ -86,7 +81,7 @@ const shown = (world, baby) => {
 test('a spectator over a 140ms link draws exactly where the host had every baby, and never needs a correction', () => {
     const host = makeHost(7);
     const link = makeLink(140, 25, 3);
-    const viewer = BBMirror.create('viewer');
+    const viewer = BBMirror.create();
     let worst = 0, compared = 0, corrections = 0, lastKey = -1e9;
     for (let w = 0; w < 40000; w += FRAME) {
         host.step(1 / 60);
@@ -121,7 +116,7 @@ test('a spectator over a 140ms link draws exactly where the host had every baby,
 test('a spectator on its own wifi keeps almost no delay; a laggy one buys more', () => {
     const delays = {};
     for (const [name, oneWay, jitter] of [['lan', 2, 1], ['wan', 125, 20], ['bad', 160, 160]]) {
-        const host = makeHost(7), link = makeLink(oneWay, jitter, 9), viewer = BBMirror.create('viewer');
+        const host = makeHost(7), link = makeLink(oneWay, jitter, 9), viewer = BBMirror.create();
         let last = -1e9;
         for (let w = 0; w < 30000; w += FRAME) {
             host.step(1 / 60);
@@ -138,7 +133,7 @@ test('a spectator on its own wifi keeps almost no delay; a laggy one buys more',
 
 test('the clock never runs backward and never slews more than a few percent - even when the host\'s own clock stops', () => {
     // (the host here plays no one in, so its game ends ~40s in and its sim clock stands still while the wall clock runs on)
-    const host = makeHost(7), link = makeLink(130, 120, 5), viewer = BBMirror.create('viewer');
+    const host = makeHost(7), link = makeLink(130, 120, 5), viewer = BBMirror.create();
     let last = -1e9, prevR = null, prevW = null, worst = 0;
     for (let w = 0; w < 60000; w += FRAME) {
         host.step(1 / 60);
@@ -159,68 +154,9 @@ test('the clock never runs backward and never slews more than a few percent - ev
     assert.ok(viewer.stats.holds > 0, 'the stalled host clock made the spectator stand still rather than rewind');
 });
 
-test('a tap moves the phone\'s own net at once, and a second tap before any echo still counts', () => {
-    const host = makeHost(7);
-    const phone = BBMirror.create('phone');
-    host.step(2);
-    const kf = host.keyframe(); kf.self = 'a';
-    phone.adopt(kf, 1000, 'a');
-    phone.pong({ at: 900, t: host.t }, 1100);
-    phone.advance(1100);
-    assert.equal(phone.laneOf(), 0);
-    const first = phone.tap(1, 1100);
-    assert.equal(phone.laneOf(), 1, 'the net moved this instant, with no round trip');
-    const second = phone.tap(2, 1130);
-    assert.equal(phone.laneOf(), 2, 'a second tap 30ms later crosses to the far lane');
-    assert.deepEqual([first.seq, second.seq], [1, 2]);
-    assert.equal(phone.tap(2, 1140), null, 'tapping the lane you are in sends nothing');
-    // a keyframe from before the host heard either tap must not undo them
-    const stale = host.keyframe(); stale.self = 'a';
-    phone.adopt(stale, 1200, 'a');
-    phone.advance(1210);
-    assert.equal(phone.laneOf(), 2, 'unacknowledged taps are replayed over the host\'s keyframe');
-    // once the host has acknowledged them, its keyframe is the truth
-    host.move('a', 1, 1); host.move('a', 2, 2);
-    const acked = host.keyframe(); acked.self = 'a';
-    phone.adopt(acked, 1400, 'a');
-    phone.advance(1410);
-    assert.equal(phone.laneOf(), 2);
-    assert.equal(phone._m.pilots.get('a').pending.length, 0, 'acknowledged taps are forgotten');
-});
-
-test('a tap the host never acknowledged is dropped after a few seconds instead of replayed forever', () => {
-    const host = makeHost(7);
-    const phone = BBMirror.create('phone');
-    host.step(2);
-    const kf = host.keyframe();
-    phone.adopt(kf, 1000, 'a');
-    phone.pong({ at: 900, t: host.t }, 1100);
-    phone.advance(1100);
-    phone.tap(2, 1100);
-    // the link was down: nothing came back for six seconds, then the host's keyframe does
-    host.step(6);
-    const later = host.keyframe();
-    phone.adopt(later, 7200, 'a');
-    phone.pong({ at: 7100, t: host.t }, 7200);
-    phone.advance(7210);
-    assert.equal(phone.laneOf(), host.pilots[0].game.lane, 'the lost tap does not move the net after a reconnect');
-});
-
-test('a phone keeps only its own pilot; a spectator keeps all of them in seat order', () => {
-    const host = makeHost(7, ['a', 'b', 'c']);
-    host.step(2);
-    const kf = host.keyframe();
-    const phone = BBMirror.create('phone'), viewer = BBMirror.create('viewer');
-    phone.adopt(kf, 1000, 'b');
-    viewer.adopt(kf, 1000);
-    phone.pong({ at: 900, t: host.t }, 1100);
-    assert.deepEqual(phone.advance(1100).worlds.map(w => w.id), ['b']);
-    assert.deepEqual(viewer.advance(1100).worlds.map(w => w.id), ['a', 'b', 'c']);
-});
-
 test('a duplicate move is ignored, and a new round forgets the last one\'s clock', () => {
     const host = makeHost(7);
-    const viewer = BBMirror.create('viewer');
+    const viewer = BBMirror.create();
     host.step(5);
     viewer.adopt(host.keyframe(1), 5000);
     const msg = host.move('a', 2);
@@ -235,23 +171,6 @@ test('a duplicate move is ignored, and a new round forgets the last one\'s clock
     assert.equal(viewer._m.pilots.get('a').moves.length, 0);
 });
 
-test('the phone aims at the fastest UP-link, not the lowest round trip', () => {
-    // The clocks differ by a constant, so h - w0 is (that constant + the ping's up-link delay);
-    // the smallest one is the ping whose trip up was quickest - which is what a tap needs.
-    // Ping 1: quick round trip but a slow trip UP (100ms of its 120). Ping 2: a slow round
-    // trip (300ms) but only 40ms of it going up.
-    const phone = BBMirror.create('phone');
-    const host = makeHost(7); host.step(1);
-    const kf = host.keyframe(); phone.adopt(kf, 5000, 'a');
-    phone.pong({ at: 5000, t: 20.100 }, 5120);      // up 100ms, rtt 120
-    phone.pong({ at: 6000, t: 21.040 }, 6300);      // up 40ms, rtt 300
-    phone.advance(6400);
-    const expectUp = 21.040 + (6400 - 6000) / 1000;         // the ping with the fastest way up
-    const byRtt = 20.100 + (6400 - 5000) / 1000;            // what picking the lowest RTT would give
-    assert.ok(Math.abs(phone.time - expectUp) < .003, 'R=' + phone.time + ' expected ' + expectUp + ' (not ' + byRtt + ')');
-    assert.ok(Math.abs(expectUp - byRtt) > .05, 'the two choices genuinely differ');
-});
-
 test('a late move is corrected by gliding, not by a jump', () => {
     // The first baby's second net comes around with the net in the wrong lane. The host's
     // player taps 50ms after it lands - a late catch, so the baby leaves the net then.
@@ -260,7 +179,7 @@ test('a late move is corrected by gliding, not by a jump', () => {
     // news arrives the baby has to be a little way along its flight: it must slide there.
     const host = makeHost(7);
     const link = makeLink(100, 0, 1);
-    const viewer = BBMirror.create('viewer');
+    const viewer = BBMirror.create();
     const g = host.pilots[0].game;
     let kfSent = -1e9, held = [], releaseAt = null, tapped = false;
     let prev = null, worstJump = 0, correction = 0;
@@ -296,22 +215,4 @@ test('a late move is corrected by gliding, not by a jump', () => {
     assert.ok(correction > 5, 'the late move forced a correction of ' + correction.toFixed(1) + 'px');
     // an un-smoothed correction is one frame of `correction` px; the baby also flies ~1.5px a frame anyway
     assert.ok(worstJump < correction / 2 + 2, 'the biggest single-frame move was ' + worstJump.toFixed(1) + 'px for a ' + correction.toFixed(1) + 'px correction');
-});
-
-test('a keyframe from an older host (no round, clock, move count or acks) still draws', () => {
-    // GitHub Pages caches HTML for minutes, so right after a deploy a phone can meet a TV that is
-    // still running the previous scripts. It should show something sensible, not nothing.
-    const host = makeHost(7);
-    host.step(3);
-    const old = host.keyframe();
-    for (const key of ['round', 't', 'en']) delete old[key];
-    for (const sim of old.sims) delete sim.ack;
-    for (const role of ['viewer', 'phone']) {
-        const mirror = BBMirror.create(role);
-        mirror.adopt(old, 1000, 'a');
-        let out = mirror.advance(1000);
-        assert.equal(out.ready, true, role + ' has a world to draw');
-        out = mirror.advance(1500);
-        assert.ok(out.worlds[0].game.time >= 2.5, role + ' time moves on (' + out.worlds[0].game.time + ')');
-    }
 });

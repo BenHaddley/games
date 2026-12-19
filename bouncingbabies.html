@@ -97,15 +97,21 @@
             .controller .move { min-height: 42dvh; }
         }
     </style>
+    <link rel="stylesheet" href="bouncingbabies.css?v=1">
     <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script async id="qr-library" src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
     <script defer src="common.js?v=20261214-de07ffa"></script>
     <script defer src="p2p.js?v=20261214-de07ffa"></script>
     <script defer src="audio.js?v=20261214-de07ffa"></script>
-    <script defer src="retro-rooms.js?v=7"></script>
-    <script defer src="bouncingbabies-play.js?v=13"></script>
-    <script defer src="bouncingbabies-mirror.js?v=1"></script>
-    <script defer src="bouncingbabies.js?v=35"></script>
+    <script defer src="fx.js?v=20261214-de07ffa"></script>
+    <script defer src="retro-rooms.js?v=8"></script>
+    <script defer src="bouncingbabies-play.js?v=16"></script>
+    <script defer src="bouncingbabies-art.js?v=1"></script>
+    <script defer src="bouncingbabies-sound.js?v=1"></script>
+    <script defer src="bouncingbabies-chief.js?v=1"></script>
+    <script defer src="bouncingbabies-intro.js?v=1"></script>
+    <script defer src="bouncingbabies-mirror.js?v=3"></script>
+    <script defer src="bouncingbabies.js?v=41"></script>
 </head>
 <body>
     <main>
@@ -113,12 +119,14 @@
             <a href="index.html">← Games</a>
             <button id="voice" type="button" aria-pressed="true">Voice on</button>
             <button id="sound" type="button" aria-pressed="true">Sound on</button>
+            <button id="music" type="button" aria-pressed="true">Music on</button>
             <div id="sound-togs"></div>
         </header>
         <p id="notice" role="status"></p>
         <section id="menu">
             <h1>Bouncing Babies</h1>
             <p class="help summary">Move the firefighters’ net left and right to bounce each baby into the waiting ambulance.</p>
+            <canvas id="marquee" width="320" height="200" aria-hidden="true"></canvas>
             <div id="home-cards"></div>
         </section>
         <!-- A ?tv=CODE link is the Big screen declaring itself: it gets this card (not the
@@ -143,12 +151,12 @@
                 <button type="button" id="watch-link-btn" class="primary" style="width:100%">📺 Copy scoreboard link for a TV</button>
             </p>
             <p id="roster" class="help arcade-roster"></p>
-            <p id="lobby-hint" class="help">Scan to join. Up to four players can rescue together — extra TVs can watch by entering the code.</p>
+            <p id="lobby-hint" class="help">Scan to join. Up to four players race on their own phones — the fastest to clear wave 5 wins.</p>
         </section>
         <section id="remote-start" class="card" hidden>
             <h2>Ready to catch?</h2>
             <p id="brief-roster" class="help arcade-roster"></p>
-            <p id="start-hint" class="help">Watch your playfield on the TV. Tap ← or → to move your net.</p>
+            <p id="start-hint" class="help">Your playfield is on your phone. Tap ← or → to move your net.</p>
             <!-- Joining phones land here: they must be able to forward the room to friends
                  who can't see the TV (same reason shareRoomHTML is on every guest lobby
                  in the party games — the person with the group chat is rarely the host). -->
@@ -156,7 +164,9 @@
             <div class="actions"><button type="button" id="start" class="primary">Start rescue</button></div>
         </section>
         <section id="game" hidden>
+            <p id="intro-banner" hidden>⏸ Briefing: the rescue has <b>not</b> started yet</p>
             <canvas id="field" width="320" height="200" aria-label="Burning building, three net positions, and a waiting ambulance"></canvas>
+            <div id="intro-say" hidden><strong>Chief Pepper</strong><p id="intro-line" aria-live="polite"></p></div>
             <div id="boards" class="arcade-boards" hidden></div>
             <p id="controller-name" class="arcade-controller-name" hidden></p>
             <p id="scoreline"></p>
@@ -167,7 +177,7 @@
             <p id="keys" class="help">Press ← → to move the net.</p>
         </section>
         <div id="intro-ui" hidden>
-            <button type="button" id="intro-skip">Skip ⏭</button>
+            <button type="button" id="intro-skip" class="primary">Skip ⏭</button>
             <label class="intro-always"><input type="checkbox" id="intro-always"> Always skip</label>
         </div>
         <section id="results" class="card" hidden>

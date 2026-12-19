@@ -1,0 +1,91 @@
+/* The night-shift look shared by both Bouncing Babies pages (layout stays in each page). */
+body {
+    min-height: 100dvh;
+    background:
+        radial-gradient(120% 55% at 50% 108%, rgba(255, 110, 60, .22), transparent 62%),
+        radial-gradient(1.5px 1.5px at 20px 30px, rgba(255, 255, 255, .45), transparent 100%) 0 0 / 173px 149px,
+        radial-gradient(1px 1px at 90px 100px, rgba(255, 255, 255, .3), transparent 100%) 0 0 / 127px 191px,
+        linear-gradient(180deg, #0d0b1d, #17112b 60%, #24132b);
+    background-attachment: fixed;
+}
+body.day {
+    background:
+        radial-gradient(120% 55% at 50% 108%, rgba(255, 150, 90, .3), transparent 62%),
+        linear-gradient(180deg, #dcecff, #f7f1f8 55%, #ffeede);
+    background-attachment: fixed;
+}
+h1 {
+    text-shadow: 0 .045em 0 #6b1f7a, 0 .09em 0 #35103f, 0 0 .5em rgba(255, 85, 239, .45);
+    animation: bb-hop 3.2s ease-in-out infinite;
+}
+body.day h1 { text-shadow: 0 .045em 0 #ffc7ef; }
+.card {
+    border-radius: .9rem;
+    box-shadow: 0 .6rem 1.6rem rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+#lobby:not([hidden]), #remote-start:not([hidden]), #results:not([hidden]) { animation: bb-pop .38s cubic-bezier(.2, 1.5, .4, 1) both; }
+button { transition: transform .08s, box-shadow .08s, filter .15s; }
+button:hover { filter: brightness(1.15); }
+button:active { transform: translateY(2px); }
+.primary { box-shadow: 0 4px 0 #2b8f98, 0 6px 14px rgba(85, 245, 255, .25); }
+.primary:active { box-shadow: 0 1px 0 #2b8f98; }
+header button[aria-pressed="false"] { opacity: .55; }
+
+#marquee {
+    display: block; margin: .8rem auto 0; width: min(100%, 34dvh * 1.6); aspect-ratio: 320 / 200;
+    border: 3px solid var(--edge); border-radius: .7rem; image-rendering: pixelated;
+    box-shadow: 0 0 1.6rem rgba(255, 110, 60, .3);
+}
+#field, .arcade-board canvas { box-shadow: 0 .5rem 1.8rem rgba(0, 0, 0, .45), 0 0 1.4rem rgba(255, 110, 60, .2); }
+.arcade-board { overflow: hidden; border-top: 3px solid var(--pilot); animation: bb-pop .4s cubic-bezier(.2, 1.5, .4, 1) both; }
+
+#qr:not([hidden]) { animation: bb-glow 2.4s ease-in-out infinite; }
+#room-code { text-shadow: 0 .06em 0 #6b1f7a; }
+
+/* the net controls feel like arcade buttons */
+#pad .move {
+    border: 2px solid #6fdde6; border-radius: 1rem;
+    background: linear-gradient(180deg, #3a2f5e, #241c3f);
+    box-shadow: 0 6px 0 #10203c, 0 9px 18px rgba(0, 0, 0, .35), inset 0 2px 0 rgba(255, 255, 255, .14);
+    color: #fff;
+}
+#pad .move[data-delta="1"] { border-color: #ff8bf1; }
+#pad .move:active, #pad .move.pressed {
+    transform: translateY(5px); background: var(--cyan); color: #21152d;
+    box-shadow: 0 1px 0 #10203c, inset 0 2px 8px rgba(0, 0, 0, .25);
+}
+#scoreline { text-align: center; font-weight: 800; }
+
+#results h2 { font-size: clamp(2rem, 7vw, 3.6rem); color: var(--pink); }
+#result-score { font-size: clamp(1.05rem, 3vw, 1.5rem); font-weight: 800; }
+#standings li { animation: bb-slide .4s ease-out both; }
+#standings li:nth-child(2) { animation-delay: .12s; }
+#standings li:nth-child(3) { animation-delay: .24s; }
+#standings li:nth-child(4) { animation-delay: .36s; }
+#standings li:first-child { box-shadow: 0 0 1rem rgba(255, 220, 139, .35); border-color: #ffdc8b; }
+
+/* the briefing: nobody should mistake it for the game */
+#intro-banner {
+    text-align: center; font-weight: 800; font-size: clamp(.9rem, 2.6vmin, 1.4rem); color: #1b1020;
+    padding: .5rem .8rem; border-radius: .5rem; border: 3px solid #140d1f; text-transform: uppercase;
+    background: repeating-linear-gradient(-45deg, #ffd23f 0 18px, #ffbf1f 18px 36px);
+    animation: bb-nudge 1.4s ease-in-out infinite;
+}
+#intro-say {
+    position: relative; width: min(100%, 46rem); margin: .35rem auto 0; padding: .7rem 1rem;
+    background: #fffaf0; color: #241433; border-radius: 1rem; border: 3px solid #140d1f;
+    box-shadow: 0 6px 0 rgba(0, 0, 0, .35);
+}
+#intro-say::before { content: ''; position: absolute; left: 50%; top: -15px; border: 8px solid transparent; border-bottom-color: #140d1f; margin-left: -8px; }
+#intro-say strong { display: block; color: #a8222c; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; }
+#intro-say p { font-weight: 800; line-height: 1.4; font-size: clamp(1.05rem, 3vmin, 1.7rem); }
+.briefing #field { width: min(100%, 50dvh * 320 / 200); }
+.briefing.controller #game { margin-top: .4rem; }
+#intro-skip { min-width: 9rem; }
+@keyframes bb-nudge { 50% { transform: scale(1.025); } }
+@keyframes bb-hop { 0%, 82%, 100% { transform: translateY(0); } 88% { transform: translateY(-.09em); } 94% { transform: translateY(.02em); } }
+@keyframes bb-pop { from { opacity: 0; transform: scale(.93) translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes bb-slide { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes bb-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(85, 245, 255, .55); } 50% { box-shadow: 0 0 0 .6rem rgba(85, 245, 255, 0); } }
+@media (max-width: 26rem) { header button { padding-inline: .45rem; font-size: .82rem; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

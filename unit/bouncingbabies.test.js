@@ -162,10 +162,7 @@ test('every planned wave keeps catches in different lanes at least a gap apart',
         state.wave = wave;
         state.quota = game.quotaFor(wave);
         game.planWave(state);
-        const off = h => {
-            const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[h];
-            return [l0, l0 + state.legMs[1], l0 + state.legMs[1] + state.legMs[2]];
-        };
+        const off = h => game.offsetsFor(state, h);
         for (let i = 0; i < state.schedule.length; i++) {
             for (let j = i + 1; j < state.schedule.length; j++) {
                 const a = off(state.schedule[i].h), b = off(state.schedule[j].h);
@@ -213,10 +210,7 @@ test('window heights spread and get used more every wave, without breaking catch
             state.quota = game.quotaFor(wave);
             game.planWave(state);
             for (const launch of state.schedule) seen[launch.h]++;
-            const off = h => {
-                const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[h];
-                return [l0, l0 + state.legMs[1], l0 + state.legMs[1] + state.legMs[2]];
-            };
+            const off = h => game.offsetsFor(state, h);
             for (let i = 0; i < state.schedule.length; i++) {
                 for (let j = i + 1; j < state.schedule.length; j++) {
                     const a = off(state.schedule[i].h), b = off(state.schedule[j].h);
@@ -264,8 +258,7 @@ test('wave one is serial and slow; hardness climbs every wave; wave 4 is the zig
             // walk 0→1→2 once per baby with long rests.
             const events = [];
             for (const launch of state.schedule) {
-                const l0 = game.DURATIONS[0] * state.pace * game.HEIGHT_FACTORS[launch.h];
-                const off = [l0, l0 + state.legMs[1], l0 + state.legMs[1] + state.legMs[2]];
+                const off = game.offsetsFor(state, launch.h);
                 for (let lane = 0; lane < 3; lane++) events.push({ t: launch.t + off[lane], lane });
             }
             events.sort((a, b) => a.t - b.t || a.lane - b.lane);
@@ -401,4 +394,162 @@ test('a copy rebuilt from the wire steps exactly like the original, and is much 
     }
     assert.equal(copy.time, g.time);
     assert.deepEqual([copy.wave, copy.saved, copy.chances, copy.babies.length], [g.wave, g.saved, g.chances, g.babies.length]);
+});
+
+test('no two babies ever land on a net position together: each gets its own bounce', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+        for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
+            const state = game.create(seed);
+            state.wave = wave;
+            state.quota = game.quotaFor(wave);
+            game.planWave(state);
+            const catches = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })));
+            for (let lane = 0; lane < 3; lane++) {
+                const times = catches.filter(c => c.lane === lane).map(c => c.at).sort((a, b) => a - b);
+                for (let i = 1; i < times.length; i++) {
+                    assert.ok(times[i] - times[i - 1] >= game.STAGGER - 1e-5, `seed ${seed} wave ${wave} lane ${lane}: ${times[i] - times[i - 1]}s apart`);
+                }
+            }
+        }
+    }
+});
+
+test('a late net under two babies sends them off one after the other', () => {
+    const state = game.create(1);
+    game.move(state, 2);                         // the net is elsewhere
+    state.schedule = [{ t: .1, h: 1 }, { t: .2, h: 1 }];
+    state.nextIndex = 0;
+    game.step(state, .1 + state.legMs[0] + .15); // both have landed, neither has bounced
+    assert.equal(state.babies.length, 2);
+    game.move(state, 0);
+    game.step(state, frame);
+    const [first, second] = state.babies;
+    assert.deepEqual([first.leg, second.leg], [1, 1]);
+    assert.ok(second.departed - first.departed >= game.STAGGER / 2 - 1e-9, 'left ' + (second.departed - first.departed) + 's apart');
+    assert.deepEqual(game.pointFor(second, state.time), game.POSITIONS[1], 'the second is still on the net');
+});
+
+test('a lower window bounces lower and quicker, under the same gravity', () => {
+    const state = game.create(1);
+    const apex = (h, leg) => {
+        state.babies = []; state.schedule = [{ t: state.time, h }]; state.nextIndex = 0;
+        game.step(state, 1e-6);
+        const baby = state.babies[0];
+        const probe = { ...baby, leg, start: 0, departed: 0 };
+        const chordMid = (game.POSITIONS[leg].y + game.POSITIONS[leg + 1].y) / 2;
+        return { rise: chordMid - game.pointFor(probe, baby.legMs[leg] / 2).y, seconds: baby.legMs[leg] };
+    };
+    for (const leg of [1, 2, 3]) {
+        const low = apex(0, leg), mid = apex(1, leg), high = apex(2, leg);
+        assert.ok(low.rise < mid.rise && mid.rise < high.rise, 'bounce ' + leg + ' heights ' + [low.rise, mid.rise, high.rise]);
+        assert.ok(low.seconds < mid.seconds && mid.seconds < high.seconds);
+        for (const other of [low, high]) assert.ok(Math.abs(other.rise / other.seconds ** 2 - mid.rise / mid.seconds ** 2) < 1e-6);
+    }
+});
+
+test('after a miss the net is still never needed in two places at once', () => {
+    let seed = 1, misses = 0;
+    const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+    for (let game_ = 1; game_ <= 40; game_++) {
+        for (let wave = 2; wave <= game.WIN_WAVE; wave++) {
+            const state = game.create(game_);
+            state.wave = wave; state.quota = game.quotaFor(wave); state.chances = 99;
+            game.planWave(state);
+            let choice = null;
+            for (let i = 0; i < 9000 && state.wave === wave && state.phase === 'playing'; i++) {
+                const next = state.babies.filter(b => b.leg < 3).sort((a, b) => deadline(a) - deadline(b))[0];
+                if (next) {
+                    const key = next.born + '|' + next.leg;
+                    if (choice?.key !== key) choice = { key, miss: random() < .15 };
+                    game.move(state, choice.miss ? (next.leg + 1) % 3 : next.leg);
+                }
+                if (!game.step(state, frame).includes('miss')) continue;
+                misses++;
+                const air = state.babies.flatMap(b => {
+                    let at = b.start + b.legMs[b.leg];
+                    return [0, 1, 2].filter(lane => lane >= b.leg).map(lane => { const due = { lane, at }; at += b.legMs[lane + 1]; return due; });
+                });
+                const waiting = state.schedule.slice(state.nextIndex)
+                    .flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })));
+                for (const later of waiting) for (const other of air) {
+                    if (later.lane !== other.lane) assert.ok(Math.abs(later.at - other.at) >= state.gap - 1e-9, `seed ${game_} wave ${wave}: ${Math.abs(later.at - other.at)}s apart`);
+                }
+            }
+        }
+    }
+    assert.ok(misses > 100, 'the check saw ' + misses + ' misses');
+});
+
+test('babies jump from the ground-floor window too, but never in the opening wave', () => {
+    const used = new Set();
+    for (let seed = 1; seed <= 40; seed++) {
+        for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
+            const state = game.create(seed);
+            state.wave = wave; state.quota = game.quotaFor(wave); game.planWave(state);
+            for (const launch of state.schedule) {
+                if (wave === 1) assert.equal(launch.h, 1);
+                used.add(game.LAUNCH_YS[launch.h]);
+            }
+            for (let i = 1; i < state.schedule.length; i++) assert.ok(state.schedule[i].t > state.schedule[i - 1].t, 'launches are in order');
+        }
+    }
+    assert.equal(used.size, 4);
+    assert.ok(used.has(Math.max(...game.LAUNCH_YS)));
+});
+
+test('the zig-zag wave really zig-zags: left, middle, left, right, middle, left, right, middle, right', () => {
+    let matched = 0, total = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+        const state = game.create(seed);
+        state.wave = 4; state.quota = game.quotaFor(4); game.planWave(state);
+        const lanes = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })))
+            .sort((a, b) => a.at - b.at).map(c => c.lane + 1).join('');
+        for (let i = 0; i + 9 <= 3 * (state.quota - state.quota % 3); i += 9) { total++; if (lanes.slice(i, i + 9) === '121321323') matched++; }
+    }
+    assert.ok(matched / total > .9, 'only ' + Math.round(100 * matched / total) + '% of the groups keep the zig-zag');
+});
+
+// What a wave asks of a pair of hands. An earlier zig-zag wanted 2.2 presses a second, a third of
+// its end-to-end moves in under 0.6s: every catch was "possible" and nobody could do it.
+test('no wave asks for more than a person can press', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+        for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
+            const state = game.create(seed);
+            state.wave = wave; state.quota = game.quotaFor(wave); game.planWave(state);
+            const catches = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })))
+                .sort((a, b) => a.at - b.at);
+            for (let i = 1; i < catches.length; i++) {
+                if (Math.abs(catches[i].lane - catches[i - 1].lane) === 2) {
+                    assert.ok(catches[i].at - catches[i - 1].at >= game.TWO_LANES - 1e-9, `seed ${seed} wave ${wave}: end to end in ${catches[i].at - catches[i - 1].at}s`);
+                }
+            }
+            // presses in any four seconds
+            for (let i = 1; i < catches.length; i++) {
+                let presses = 0;
+                for (let j = i; j < catches.length && catches[j].at < catches[i].at + 4; j++) presses += Math.abs(catches[j].lane - catches[j - 1].lane);
+                assert.ok(presses <= 9, `seed ${seed} wave ${wave}: ${presses} presses in 4s`);
+            }
+        }
+    }
+});
+
+// The playability proof: whole games, every wave, by a player who cannot react instantly and can
+// only press one lane at a time.
+test('a flawless player with a person\'s hands clears all five waves without a single miss', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+        const state = game.create(seed), hands = {};
+        let lane = state.lane, pressed = -9;
+        for (let i = 0; i < 60 * 600 && state.phase === 'playing'; i++) {
+            game.step(state, frame);
+            game.autoplay(state, hands);
+            if (state.lane !== lane) {
+                assert.equal(Math.abs(state.lane - lane), 1, 'one lane per press');
+                assert.ok(state.time - pressed >= game.HANDS.press - 1e-9, 'presses are spaced');
+                lane = state.lane;
+                pressed = state.time;
+            }
+        }
+        assert.equal(state.phase, 'won', `seed ${seed} stopped in wave ${state.wave}`);
+        assert.equal(state.chances, 5, `seed ${seed} missed`);
+    }
 });

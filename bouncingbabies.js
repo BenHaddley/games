@@ -1,7 +1,10 @@
-// Bindings used by the shared Web Audio oscillator in audio.js.
-let AC;
-let sfxGain;
-
+// Bouncing Babies.
+// Each pilot's device owns and steps its own BouncingBabies sim, so taps never wait
+// on the network. The host keeps the roster and the seed and is told what happened:
+//  • only a phone's own reports can finish or fail its rescue;
+//  • big screens REPLAY each phone a moment late (bouncingbabies-mirror.js), never guess;
+//  • the fastest RACE time wins, not whichever report arrives first.
+//
 (() => {
     const $ = id => document.getElementById(id);
     const { WIDTH, HEIGHT, NET, POSITIONS } = BouncingBabies;
@@ -11,71 +14,44 @@ let sfxGain;
     const magenta = '#ff55ef';
     const cyan = '#55f5ff';
     const white = '#fff8ff';
-    const floor = 191;
-    const pixelColors = { m: magenta, c: cyan, w: white, d: '#34142f' };
-    const fire = [
-        '.....m......', '.....mm.....', '......mm.m..', '..m...mmmm..',
-        '..mm..mmmm..', '..mmm.mmwmm.', '.mmmmmmwwmm.', '.mmwmmwwwmm.',
-        'mmmmwwwwmmm.', '.mmmmwmmmm..', '..mmmmmmm...'
-    ];
-    const child = [
-        '.......ww...', '......wmmw..', '......wwww..', '...wwwwww...',
-        '.wwmwwwwwcw.', '.mmwwwmww...', '...wwwwmww..', '...ww..www..'
-    ];
-    // The baby tumbles as it falls: four pixel-perfect quarter-turn frames,
-    // cycled on a per-baby clock so each baby spins from its own launch.
-    const spinFrames = (() => {
-        const frames = [child];
-        for (let turn = 0; turn < 3; turn++) {
-            const rows = frames[frames.length - 1];
-            const rotated = [];
-            for (let c = 0; c < rows[0].length; c++) {
-                let line = '';
-                for (let r = rows.length - 1; r >= 0; r--) line += rows[r][c];
-                rotated.push(line);
-            }
-            frames.push(rotated);
-        }
-        return frames;
-    })();
-    const reduced = typeof REDUCED !== 'undefined' && REDUCED;
-    const firefighter = [
-        '...mmmm....', '..mmmmmmm..', '..wwwwwwww.', '...wddw....',
-        '...wwww....', '..ccccc....', '..cccccc...', '..ccccccccc',
-        '..ccwwcc...', '...mmmmm...', '..mm..mm...', '..mm..mm...',
-        '.mmm..mmm..'
-    ];
+    const draw = BBArt.draw;   // all the pictures live in bouncingbabies-art.js
     let solo = false;
     let entries = [];
     let phase = 'menu';
     let view = { phase: 'menu' };
     let top = 0;
     let sound = true;
+    let musicPref = null;    // 'on' / 'off' once chosen; until then phones stay quiet, everything else plays
+    let musicShown = null;
     let voiceOn = true;      // spoken commentary for the device that drives the game
-    let speechOK = false;    // primed inside a user gesture (iOS needs the grant)
     let spokenOver = false;
     let spokenSeq = 0;       // last comment the captain's device spoke
     let captainWave = 0;     // host-side: the captain's current wave, for wave calls
     let soloWave = 0;        // solo: this device's current wave
     let comment = null;      // host-side: the latest room commentary line
     let commentSeq = 0;
-    let spokenStage = -1;    // last intro caption stage spoken, so each is said once
     let previousFrame = 0;
-    // Phones and spectator TVs draw a replay of the host's world, not their own
-    // guess at it - see bouncingbabies-mirror.js for why that is the whole fix.
-    let mirror = null;
-    let round = 0;             // host-side: bumped every rescue, so mirrors drop the last one's clock
-    let laneSeq = 0;           // host-side: numbers the net moves, so a keyframe says which it includes
-    let lastFull = 0;          // host-side: when the last full view went out
+    let frameWall = 0;
+    let round = 0;
+    let raceSeed = 0;          // shared difficulty seed for the round (each phone sims it locally)
+    let localRound = -1;       // last race round this phone adopted
+    let localPilot = null;     // phone's authoritative pilot entry
+    let lastFull = 0;
     let publishTimer = null;
-    let stepWall = 0;          // host-side: wall time of the last sim step, to extrapolate "now"
-    let pingAt = 0;
-    let wonPlayed = false;     // a mirrored screen has already played this round's fanfare
+    const REPORT_MS = 250;     // a playing pilot sends a full snapshot this often (moves go at once)
+    const TV_LAG_MS = 600;     // extra delay on replayed boards, to ride out late packets
+    const STALE_MS = 1500;     // a replay waits, rather than invents, when its phone goes quiet
+    const FINISH_WAIT_MS = 8000;   // how long the first finisher waits for race clocks to catch up
+    const replays = new Map(); // big screens: id -> { mirror, world, heard }
+    let replayRound = -1;      // spectator: the round its replays belong to
+    let firstWinAt = 0;        // host: when the first 'cleared wave 5' came in
+    let wonPlayed = false;
     const PUBLISH_MS = 250;    // while playing, full views go out no more often than this...
     const KEYFRAME_MS = 500;   // ...and no less often than this
     // The skippable pre-round tutorial and the per-player logos.
-    let introGame = null;
-    let introAt = 0;
+    let briefing = null;       // the device running the room: directs Chief Pepper (bouncingbabies-intro.js)
+    let introScene = 0;
+    const briefed = new Set(); // names that have already had the full briefing
     let alwaysSkip = false;
     let hostSkipIntro = false;   // the captain's always-skip pref, for TV-hosted rooms
     const LOGOS = ['🦊', '🐻', '🐸', '🦁', '🐼', '🐯', '🦄', '🐷'];
@@ -173,6 +149,7 @@ let sfxGain;
     try {
         top = Math.max(0, Number(localStorage.getItem('bouncingbabies-best')) || 0);
         sound = localStorage.getItem('bouncingbabies-sound') !== 'off';
+        musicPref = localStorage.getItem('bouncingbabies-music');
     } catch (_) {}
 
     function text(id, value) {
@@ -180,38 +157,43 @@ let sfxGain;
         if (el.textContent !== value) el.textContent = value;
     }
 
+    // The engine and the tunes live in bouncingbabies-sound.js.
     function unlock() {
-        if (!sound || room.mode === 'phone') return;
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) return;
-        try {
-            if (!AC) {
-                AC = new Context();
-                sfxGain = AC.createGain();
-                sfxGain.gain.value = .43;
-                sfxGain.connect(AC.destination);
-            }
-            if (AC.state === 'suspended') AC.resume().catch(() => {});
-        } catch (_) { /* A browser can play without Web Audio support. */ }
+        BBSound.unlock();
     }
 
-    const notes = {
-        jump: [[350, .07, 241, .077]],
-        bounce: [[403, .10, 730, .20]],
-        save: [[645, .14, 812, .17], [816, .20, 650, .15]],
-        miss: [[205, .22, 70, .21]],
-        wave: [[523, .10, 0, .15], [659, .10, 0, .15], [784, .2, 0, .15]],
-        win: [[523, .11, 0, .16], [659, .11, 0, .16], [784, .11, 0, .16], [1047, .16, 0, .16], [784, .24, 0, .18]],
-        over: [[392, .13, 0, .13], [294, .13, 0, .13], [196, .29, 0, .13]]
-    };
-
     function beep(event) {
-        if (!sound || AC?.state !== 'running') return;
-        let when = 0;
-        for (const [freq, dur, slide, vol] of notes[event]) {
-            tone(freq, dur, { type: 'square', vol, slide, when, lp: 2250, attack: .004 });
-            when += dur * .83;
+        let info;
+        if (event === 'bounce') {
+            // which net it was, so the spring is pitched and placed to match
+            const games = entries.map(p => p.game);
+            const hit = games.flatMap(g => g.effects.filter(e => e.kind === 'bounce' && g.time - e.at < .12)).pop();
+            if (hit) info = { lane: hit.lane };
         }
+        BBSound.play(event, info);
+    }
+
+    const musicOn = () => musicPref ? musicPref === 'on' : room.mode !== 'phone';
+
+    function updateMusicLabel() {
+        musicShown = musicOn();
+        BBSound.setMusic(musicShown);
+        text('music', musicShown ? 'Music on' : 'Music off');
+        $('music').setAttribute('aria-pressed', String(musicShown));
+    }
+
+    // Pick the tune for what is on screen. This device's own net drives it where
+    // there is one; a big screen follows whoever is furthest along.
+    function soundtrack() {
+        if (musicOn() !== musicShown) updateMusicLabel();
+        const mine = entries.find(p => p.id === (solo ? 'solo' : room.mode === 'host' ? room.selfId : view.self));
+        const focus = (mine ? [mine] : entries).filter(active);
+        if (view.phase === 'playing' && focus.length) {
+            const wave = Math.max(...focus.map(p => p.game.wave));
+            BBSound.music(wave >= 5 ? 'finale' : wave === 4 ? 'zigzag' : 'play',
+                { level: Math.min(3, wave), urgent: focus.some(p => p.game.chances <= 1) });
+        } else if (view.phase === 'results') BBSound.music('results');
+        else BBSound.music('menu', { level: view.phase === 'intro' ? 1 : 2 });
     }
 
     function active(pilot) {
@@ -230,8 +212,15 @@ let sfxGain;
         return 'Wave ' + row.wave + ' · Saved ' + row.saved + ' · Chances ' + row.chances + ' · Net ' + ['left', 'middle', 'right'][row.lane];
     }
 
+    // race time: the pilot's own game clock, which misses push out and the network never touches
+    function clock(seconds) {
+        const tenths = Math.round(seconds * 10);
+        return Math.floor(tenths / 600) + ':' + String((tenths % 600) / 10 | 0).padStart(2, '0') + '.' + tenths % 10;
+    }
+
     function label(row) {
-        const count = row.saved + ' saved · Wave ' + row.wave;
+        const count = row.status === 'won' ? 'Cleared in ' + clock(row.time) + ' · ' + row.saved + ' saved'
+            : row.saved + ' saved · Wave ' + row.wave;
         return row.status === 'forfeit' ? count + ' · Disconnected' : count;
     }
 
@@ -262,38 +251,42 @@ let sfxGain;
             watchPaint();
             if (!room.mode) watchRetrySoon();
         } else if (watching) watchTries = 0;   // in: the next drop starts the back-off afresh
-        $('sound').hidden = remote;
         $('voice').hidden = room.mode === 'viewer' || (remote && state.self !== state.captain);
         $('lobby').hidden = !(tv || hostplay) || !lobby;
         $('remote-start').hidden = !(remote || hostplay) || !lobby;
         $('start').hidden = !captain;
-        $('game').hidden = !(playing || (intro && room.mode !== 'viewer'));
-        $('field').hidden = !(solo || hostplay || (remote && playing) || (intro && room.mode === 'tv'));
+        $('game').hidden = !(playing || intro);
+        $('field').hidden = !(solo || hostplay || intro || (remote && playing));
+        document.body.classList.toggle('briefing', intro);
+        $('intro-banner').hidden = $('intro-say').hidden = !intro;
+        if (intro) text('intro-line', BBIntro.SCENES[state.intro || 0].line);
         $('boards').hidden = !tv || intro;
         $('pad').hidden = !catching;
-        $('keys').hidden = tv;
-        $('controller-name').hidden = !(remote || hostplay) || !self;
+        $('keys').hidden = tv || intro;
+        $('controller-name').hidden = !(remote || hostplay) || !self || intro;
         $('results').hidden = !over;
         $('again').hidden = tv || !captain;
         $('result-hint').hidden = solo || simulation;
         $('standings').hidden = solo;
         // The skippable tutorial: on the display (or the captain's phone) while
         // it plays, and on the captain's device in the lobby to set Always skip.
-        $('intro-ui').hidden = !((intro && (solo || hostplay || tv || (remote && captain)))
+        $('intro-ui').hidden = !((intro && (solo || hostplay || room.mode === 'tv' || (remote && captain)))
             || (lobby && (hostplay || (remote && captain))));
-        $('intro-skip').hidden = !intro;
+        $('intro-skip').hidden = !intro || (state.intro || 0) >= BBIntro.SCENES.length - 1;
         $('intro-always').checked = alwaysSkip;
+        if (over && before !== 'results' && typeof startConfetti === 'function') {
+            const happy = solo ? self?.status === 'won' : state.rows.length && state.rows[0].status !== 'forfeit';
+            if (happy) startConfetti(2600, ['#55f5ff', '#ff55ef', '#ffe45c', '#7dff9a', '#ffffff']);
+        }
         if (lobby) {
             $('join-info').hidden = room.mode === 'viewer';
             const names = state.roster.map(p => (p.logo ? p.logo + ' ' : '') + p.name).join('  ·  ');
             text('roster', names || 'Waiting for players…');
             text('brief-roster', names);
-            text('lobby-hint', lead ? lead.name + ' starts the rescue from their phone.' : 'Scan to join. Up to four players can rescue together — extra TVs can watch by entering the code.');
+            text('lobby-hint', lead ? lead.name + ' starts the rescue from their phone.' : 'Scan to join. Up to four players race on their own phones — the fastest to clear wave 5 wins.');
             text('start-hint', captain ? (hostplay || remote ? 'Your playfield is on this screen. Tap ← or → to move your net.'
-                : 'Watch your playfield on the TV. Tap ← or → to move your net.')
+                : 'Your playfield is on your phone. Tap ← or → to move your net.')
                 : 'Waiting for ' + (lead?.name || 'the captain') + ' to start.');
-            // Host #lobby invite (TV / host-and-play) + guest #remote-start invite
-            // (joining phones). Code comes from the live room, or the view if needed.
             const code = room.code || state.roomCode || '';
             if (hostplay || room.mode === 'tv') fillHostInvite();
             fillGuestInvite(code);
@@ -303,10 +296,12 @@ let sfxGain;
         }
         // The captain's device speaks the room's commentary lines — whoever
         // they are about.
-        if (speaking && voiceOn && speechOK && state.comment && state.commentSeq > spokenSeq) {
+        if (speaking && voiceOn && BBSound.primed && !intro && state.comment && state.commentSeq > spokenSeq) {
             spokenSeq = state.commentSeq;
             say(state.comment);
-        }        if (playing) {
+        }
+        if (!over) spokenOver = false;
+        if (playing) {
             text('controller-name', self ? (self.logo ? self.logo + ' ' : '') + self.name : '');
             text('scoreline', self ? scoreText(self) : '');
             text('keys', !catching ? 'Rescue over. Waiting for the round to finish.'
@@ -316,23 +311,29 @@ let sfxGain;
         if (intro) text('scoreline', '');
         if (over) {
             const winner = !solo && state.rows.length && state.rows[0].status !== 'forfeit' ? state.rows[0] : null;
+            const tied = winner?.status === 'won'
+                ? state.rows.filter(row => row.status === 'won' && row.time - winner.time < .001) : [];
+            const crowned = row => tied.length > 1 ? tied.some(t => t.id === row.id) : Boolean(winner) && row.id === winner.id;
             const soloWon = solo && self && self.status === 'won';
             text('result-score', solo
                 ? (soloWon
                     ? 'Rescue complete — wave 5 cleared · ' + self.saved + ' rescued · Best ' + state.top
                     : self.saved + ' rescued · Wave ' + self.wave + ' · Best ' + state.top)
+                : tied.length > 1
+                    ? '👑 ' + tied.map(row => row.name).join(' and ') + ' tie — wave 5 cleared in ' + clock(winner.time)
                 : winner
                     ? (winner.status === 'won'
-                        ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' clears wave 5 — ' + winner.saved + ' rescued'
+                        ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' clears wave 5 in ' + clock(winner.time) + ' — ' + winner.saved + ' rescued'
                         : '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' wins — ' + winner.saved + ' rescued · Wave ' + winner.wave)
                     : 'Rescue scores');
             text('result-hint', tv || !captain ? (lead ? lead.name + ' can start another rescue.'
                 : 'Join room ' + room.code + ' to play again.') : '');
             if (!solo) RetroRooms.scorecard($('standings'),
-                state.rows.map(row => ({ ...row, name: (winner && row.id === winner.id ? '👑 ' : '') + (row.logo ? row.logo + ' ' : '') + row.name })), label);
-            if (speaking && voiceOn && speechOK && !spokenOver) {
+                state.rows.map(row => ({ ...row, name: (crowned(row) ? '👑 ' : '') + (row.logo ? row.logo + ' ' : '') + row.name })), label);
+            if (speaking && voiceOn && BBSound.primed && !spokenOver) {
                 spokenOver = true;
                 if (solo) say(soloWon ? 'Rescue complete — wave 5 cleared!' : 'Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
+                else if (tied.length > 1) say('A dead heat!');
                 else if (winner) say(winner.id === (room.mode === 'host' ? room.selfId : state.self)
                     ? (winner.status === 'won' ? 'You cleared wave 5!' : 'You win — ' + winner.saved + ' rescued!')
                     : winner.name + (winner.status === 'won' ? ' cleared wave 5!' : ' wins with ' + winner.saved + ' rescued!'));
@@ -345,8 +346,8 @@ let sfxGain;
     // connectedPlayers() for presence. The score accessor sits on the entry
     // itself, so a test can plant a score and watch a reconnect keep it.
     window.hostStartGame = () => start();
-    // Test hook: the phone's / spectator's replay, for the net simulator and unit checks.
-    window.bbMirror = () => mirror;
+    // Test hook: a big screen's replays, by pilot id.
+    window.bbReplays = () => replays;
     function publish() {
         try {
             // The cross-game harness's H: persistent name-keyed seat rows (so a
@@ -373,29 +374,20 @@ let sfxGain;
         if (phase === 'results') rows.sort((a, b) =>
             Number(a.status === 'forfeit') - Number(b.status === 'forfeit')
             || Number(b.status === 'won') - Number(a.status === 'won')
-            || b.saved - a.saved || b.wave - a.wave || b.time - a.time);
-        // `sims` is the keyframe mirrors rebuild a world from: wire() drops what is
-        // history (and the ever-growing launch log), `t` is the host's sim clock for
-        // spectators to measure arrivals against, `en` says which net moves it
-        // already contains, and each pilot's `ack` tells a phone which taps landed.
-        const state = { phase, roster, rows, top, captain: room.captain(), comment, commentSeq, round, t: simNow(), en: laneSeq,
+            || (a.status === 'won' && b.status === 'won' ? a.time - b.time
+                : b.saved - a.saved || b.wave - a.wave || b.time - a.time));
+        // `sims` is where a late spectator starts each pilot's replay from.
+        const state = { phase, intro: introScene, roster, rows, top, captain: room.captain(), comment, commentSeq, round,
+            raceSeed,
             sims: entries.map(p => ({ id: p.id, slot: p.slot, name: p.name, logo: p.logo || '', forfeit: p.forfeit, ack: p.ack || 0,
+                owned: p.owned || 'local', en: p.en || 0,
                 game: BouncingBabies.wire(p.game) })) };
         lastFull = performance.now();
         show(state);
         if (room.mode === 'tv' || room.mode === 'host') room.publish(state);
     }
 
-    // The host's sim clock right now: the last step plus the wall time since it.
-    function simNow() {
-        const live = entries.filter(active);
-        if (!live.length) return entries.length ? Math.max(...entries.map(p => p.game.time)) : 0;
-        return Math.max(...live.map(p => p.game.time)) + Math.min(.05, Math.max(0, (performance.now() - stepWall) / 1000));
-    }
-
-    // Mid-round views are keyframes, not a news feed: a net move already went out
-    // as its own tiny message, so coalesce the rest instead of re-sending every
-    // pilot's world to everyone on every tap.
+    // Mid-round views are summaries, not a news feed: coalesce them.
     function queuePublish() {
         if (phase !== 'playing') { publish(); return; }
         const wait = PUBLISH_MS - (performance.now() - lastFull);
@@ -413,8 +405,6 @@ let sfxGain;
         publish();
     }
 
-    // Join link for anyone already in the room (host TV, host phone, or a joining
-    // phone). The person with the group chat open is often not the host.
     function joinInviteHTML(code) {
         if (typeof shareRoomHTML !== 'function' || !code) return '';
         const c = String(code).toUpperCase();
@@ -453,8 +443,6 @@ let sfxGain;
     function fillGuestInvite(code) {
         const wrap = $('guest-invite-wrap');
         if (!wrap) return;
-        // Joining phones (and host-and-play, which also shows remote-start) get
-        // Copy/Share so they can pull more people in without the TV QR.
         const show = (room.mode === 'phone' || room.mode === 'host') && code;
         if (!show) {
             wrap.hidden = true;
@@ -465,38 +453,101 @@ let sfxGain;
         wrap.innerHTML = joinInviteHTML(code);
     }
 
-    const room = RetroRooms.connect('bouncingbabies-v2-', {
+    const room = RetroRooms.connect('bouncingbabies-v3-', {
         accepting: () => phase !== 'playing', notice: message => text('notice', message),
         onRoster: bindRoster, onInput: command,
-        // Tiny messages from the host: a net moved, or a ping came back.
         onFrame(frame) {
-            if (!mirror || !frame) return;
-            if (frame.k === 'move') mirror.move(frame);
-            else if (frame.k === 'pong' && room.mode === 'phone') mirror.pong(frame, performance.now());
+            if (frame?.k === 'pilot' && room.mode === 'viewer') hear(frame.report);
         },
         onView(state) {
             show(state);
-            // Controllers and spectator TVs do not step a world of their own: they
-            // keep the host's keyframes and replay them to a time they choose.
-            // Phones keep just their own pilot, TVs keep every board.
-            if (room.mode === 'viewer' || room.mode === 'phone') {
+            top = Math.max(top, state.top ?? 0);
+            if (room.mode === 'viewer') {
+                // Spectator: the view says who is flying; their boards are replayed from
+                // the reports the host forwards. The view's snapshot only starts one off.
                 phase = state.phase;
-                const wanted = room.mode === 'viewer' ? 'viewer' : 'phone';
-                if (!mirror || mirror.role !== wanted) mirror = BBMirror.create(wanted);
-                mirror.adopt(state, performance.now(), state.self);
-                // A phone measures its up-link at once (the first thing it needs to
-                // aim its world at the host), then every couple of seconds.
-                if (wanted === 'phone' && mirror.stats.rtt === null) ping();
-                top = Math.max(top, state.top ?? 0);
+                if (state.round !== replayRound) { replayRound = state.round; replays.clear(); }
+                entries = (state.sims || []).map(s => ({
+                    id: s.id, slot: s.slot, name: s.name, logo: s.logo || '',
+                    forfeit: !!s.forfeit, online: true, owned: 'remote',
+                    game: BouncingBabies.unwire(s.game)
+                }));
+                if (state.phase === 'playing') {
+                    for (const s of state.sims || []) {
+                        if (!replays.has(s.id)) hear({ type: 'progress', id: s.id, round: state.round, n: s.en, game: s.game });
+                    }
+                } else replays.clear();
+                return;
+            }
+            if (room.mode === 'phone') {
+                phase = state.phase;
+                // Adopt a new race when the host is actually playing (after intro).
+                if (state.phase === 'playing' && state.raceSeed != null && state.round !== localRound) {
+                    beginPhoneRace(state);
+                }
             }
         }
     });
 
-    function ping() {
+    // A report from a pilot (a snapshot or a net move), fed to this screen's replay of them.
+    function hear(report) {
+        if (room.mode !== 'tv' && room.mode !== 'viewer') return;
+        let replay = replays.get(report.id);
+        if (!replay) replays.set(report.id, replay = { mirror: BBMirror.create(), world: null, heard: 0 });
         const now = performance.now();
-        if (now - pingAt < 400) return;
-        pingAt = now;
-        room.send({ type: 'sync', at: now });
+        replay.heard = now;
+        if (report.type === 'move') {
+            replay.mirror.move({ id: report.id, lane: report.lane, t: report.t, n: report.n });
+            return;
+        }
+        replay.mirror.adopt({ round: report.round, t: report.game.time, en: report.n,
+            sims: [{ id: report.id, game: report.game }] }, now);
+    }
+
+    // What a big screen should draw for this pilot, TV_LAG_MS behind what it has heard.
+    function replayed(pilot, sounds) {
+        const replay = replays.get(pilot.id);
+        if (!replay) return pilot.game;
+        const now = performance.now();
+        if (now - replay.heard < STALE_MS) {
+            const out = replay.mirror.advance(now - TV_LAG_MS);
+            if (out.ready) {
+                replay.world = out.worlds[0].game;
+                out.events.forEach(event => sounds.add(event));
+            }
+        }
+        return replay.world || pilot.game;
+    }
+
+    // What this device's own pilot just did: a phone tells the host, a host that also
+    // plays tells the spectator screens.
+    function report(pilot, message) {
+        const full = { ...message, id: pilot.id, round };
+        if (room.mode === 'phone') room.send({ ...full, round: localRound, name: pilot.name, logo: pilot.logo });
+        else if (room.mode === 'host') room.toViewers({ k: 'pilot', report: full });
+    }
+
+    function snapshot(pilot, event) {
+        pilot.reported = performance.now();
+        report(pilot, { type: 'progress', event: event || null, n: pilot.en || 0, game: BouncingBabies.wire(pilot.game) });
+    }
+
+    // Move this device's own net: its sim is the truth, so it happens at once.
+    function steer(pilot, lane) {
+        if (!BouncingBabies.move(pilot.game, lane)) return;
+        pilot.en = (pilot.en || 0) + 1;
+        report(pilot, { type: 'move', lane, t: pilot.game.laneSince, n: pilot.en });
+    }
+
+    // May the host call the round? Only on what pilots have reported. After the first
+    // finisher, wait for every other race clock to pass that time: a phone that started
+    // later, or whose report is still on its way, may yet have been faster.
+    function decided(now) {
+        const won = entries.filter(p => !p.forfeit && p.game.phase === 'won');
+        if (!won.length) return !entries.some(active);
+        firstWinAt = firstWinAt || now;
+        const best = Math.min(...won.map(p => p.game.time));
+        return entries.every(p => !active(p) || p.game.time >= best) || now - firstWinAt > FINISH_WAIT_MS;
     }
 
     function start() {
@@ -507,7 +558,7 @@ let sfxGain;
             for (let slot = 0; slot < total; slot++) {
                 pilots.push({
                     id: playerSim && slot === 0 ? 'solo' : 'bot-' + slot,
-                    name: playerSim && slot === 0 ? 'You' : (['Aster', 'Cleo', 'Finn', 'Rory'][slot] || 'Bot'),
+                    name: playerSim && slot === 0 ? 'You' : (['Ace', 'Cleo', 'Finn', 'Rory'][slot] || 'Bot'),
                     logo: playerSim && slot === 0 ? myLogo : LOGOS[slot % LOGOS.length],
                     slot, bot: !(playerSim && slot === 0)
                 });
@@ -519,14 +570,44 @@ let sfxGain;
         const seed = Math.floor(Math.random() * 2 ** 32);
         room.prune();
         round++;
-        entries = pilots.map(p => ({ ...p, online: true, forfeit: false, ack: 0, game: BouncingBabies.create(seed) }));
+        raceSeed = seed;
+        // Host creates a board per pilot. Local seats (solo, host-and-play, bots)
+        // own their sim here; remote phones own theirs and will replace the host's
+        // placeholder via progress messages (same seed = same wave plan).
+        const self = room.selfId;
+        // ?mode=tvsimulation&wave=4 starts the demo at a later wave
+        const startWave = simulation ? Math.min(5, Math.max(1, Number(params.get('wave')) || 1)) : 1;
+        const fresh = () => {
+            const game = BouncingBabies.create(seed);
+            if (startWave > 1) {
+                game.wave = startWave;
+                game.quota = BouncingBabies.quotaFor(startWave);
+                BouncingBabies.planWave(game);
+            }
+            return game;
+        };
+        entries = pilots.map(p => {
+            const local = solo || simulation || p.bot
+                || (room.mode === 'host' && p.id === self)
+                || (room.mode === 'tv' && false);
+            return {
+                ...p, online: true, forfeit: false, ack: 0,
+                owned: local ? 'local' : 'remote',
+                game: fresh()
+            };
+        });
+        localPilot = entries.find(p => p.owned === 'local' && (solo || p.id === self)) || null;
+        if (solo) localPilot = entries[0];
         captainWave = 0;
         soloWave = 0;
         comment = null;
+        replays.clear();
+        firstWinAt = 0;
         // The skippable tutorial plays just before the round, unless this
         // device (or the captain) has switched it off.
         if (simulation || (solo || room.mode === 'host' ? alwaysSkip : hostSkipIntro)) {
             phase = 'playing';
+            frameWall = performance.now();
             publish();
         } else {
             beginIntro();
@@ -535,78 +616,113 @@ let sfxGain;
 
     function beginIntro() {
         phase = 'intro';
-        introAt = performance.now();
-        introGame = BouncingBabies.create(Math.floor(Math.random() * 2 ** 32));
-        introGame.quota = 3;
-        BouncingBabies.planWave(introGame);
-        spokenStage = -1;
-        // The spoken introduction: the title first, then one line per caption
-        // stage, through the same voice toggle as the commentary.
-        say('Bouncing Babies!');
+        introScene = 0;
+        briefing = BBIntro.director((line, done) => voiceOn && BBSound.say(line, { urgent: true, onend: done }));
+        // "Play again" with the same crew goes straight to the countdown.
+        if (entries.every(p => briefed.has(p.name))) {
+            briefing.skip();
+            introScene = briefing.scene;
+        }
+        for (const pilot of entries) briefed.add(pilot.name);
+        publish();
+    }
+
+    // Skip goes to the countdown, so nobody is dropped into a rescue unawares.
+    function skipIntro() {
+        if (phase !== 'intro' || !briefing?.skip()) return;
+        BBSound.hush();
+        introScene = briefing.scene;
         publish();
     }
 
     function endIntro() {
         if (phase !== 'intro') return;
         phase = 'playing';
-        introGame = null;
+        frameWall = performance.now();
+        briefing = null;
         publish();
     }
 
     function command(id, msg, captain) {
-        if (msg.type === 'sync') {
-            // A controller phone is measuring its up-link. Answer ONLY that phone,
-            // with one number: the host's sim clock as this ping is handled.
-            if (phase === 'playing' && entries.length) room.sendFrame(id, { k: 'pong', at: msg.at, t: simNow() });
-            return;
-        }
         if (msg.type === 'skip_intro' && captain && phase === 'intro') {
-            endIntro();
+            skipIntro();
             return;
         }
-        if (msg.type === 'lane' && phase === 'playing') {
-            const pilot = entries.find(p => p.id === id && active(p));
-            if (!pilot) return;
-            if (Number.isInteger(msg.seq)) pilot.ack = Math.max(pilot.ack || 0, msg.seq);
-            // The world only advances once a frame, so a move that arrives between frames
-            // would be stamped up to a frame EARLY - and the host's catch window, and
-            // every mirror replaying it, would shift by that. Bring this pilot's world up
-            // to the instant of the tap first (step() is exact, so this is safe); the
-            // frame then only steps the remainder.
-            const early = Math.min(.05, Math.max(0, (performance.now() - stepWall) / 1000)) - (pilot.ahead || 0);
-            if (stepWall && early > 0) {
-                pilot.carry = (pilot.carry || []).concat(BouncingBabies.step(pilot.game, early));
-                pilot.ahead = (pilot.ahead || 0) + early;
-            }
-            if (BouncingBabies.move(pilot.game, msg.lane)) {
-                // Everyone replaying this pilot needs the move and WHEN it happened,
-                // not a re-send of the world.
-                room.broadcast({ k: 'move', id, lane: pilot.game.lane, t: pilot.game.laneSince, n: ++laneSeq, seq: pilot.ack || 0 });
-                queuePublish();
-            }
-        } else if (msg.type === 'start' && captain && ['lobby', 'results'].includes(phase)) {
+        // Lane taps are applied on the phone. The host is told: snapshots
+        // and moves, which are the only thing that changes a remote pilot's rescue.
+        if ((msg.type === 'progress' || msg.type === 'move') && (phase === 'playing' || phase === 'intro')) {
+            const pilot = entries.find(p => p.id === id);
+            if (!pilot || msg.round !== round) return;       // a straggler from the last rescue
+            pilot.owned = 'remote';
+            pilot.forfeit = false;
+            pilot.online = true;
+            pilot.heard = performance.now();
+            const passed = { ...msg, id };
+            hear(passed);
+            if (room.mode === 'tv' || room.mode === 'host') room.toViewers({ k: 'pilot', report: passed });
+            if (msg.type !== 'progress' || !msg.game) return;
+            pilot.game = BouncingBabies.unwire(msg.game);
+            if (msg.name) pilot.name = msg.name;
+            if (msg.logo) pilot.logo = msg.logo;
+            // Commentary from remote events is best-effort via status fields.
+            const who = (pilot.logo ? pilot.logo + ' ' : '') + pilot.name;
+            const line = msg.event === 'won' ? who + ' cleared wave 5!'
+                : msg.event === 'over' ? who + ' is out — ' + pilot.game.saved + ' rescued'
+                : msg.event === 'miss' ? who + ' missed — delayed · ' + pilot.game.chances + ' left'
+                : msg.event === 'wave' ? 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''))
+                : null;
+            if (line) { comment = line; commentSeq++; }
+            if (msg.event) publish(); else queuePublish();
+            return;
+        }
+        if (msg.type === 'start' && captain && ['lobby', 'results'].includes(phase)) {
             hostSkipIntro = msg.skipIntro === true;
             start();
         }
     }
 
+    function beginPhoneRace(state) {
+        localRound = state.round;
+        raceSeed = state.raceSeed;
+        const me = state.roster?.find(p => p.id === state.self) || { id: state.self, name: 'You', slot: 0, logo: myLogo };
+        localPilot = {
+            id: state.self, name: me.name, slot: me.slot ?? 0, logo: me.logo || myLogo,
+            online: true, forfeit: false, owned: 'local', ack: 0,
+            game: BouncingBabies.create(raceSeed)
+        };
+        entries = [localPilot];
+        phase = 'playing';
+        frameWall = performance.now();       // the race starts now, not at the last drawn frame
+        wonPlayed = false;
+        soloWave = 0;
+        snapshot(localPilot, 'join_race');
+    }
+
     function send(msg) {
         primeSpeech();
+        if (msg.type === 'lane') BBSound.play('move');
         if (room.mode === 'phone') {
             if (msg.type === 'lane') {
-                // The net moves on this screen NOW; the host hears about it a
-                // moment later and its keyframes only confirm what we already drew.
-                const entry = mirror && mirror.tap(msg.lane, performance.now());
-                if (!entry) return;
-                msg = { ...msg, seq: entry.seq, t: entry.t };
+                // AUTHORITY: move the local sim immediately. Host only gets progress.
+                if (!localPilot || phase !== 'playing') return;
+                steer(localPilot, msg.lane);
+                return;
             }
             room.send(msg);
         } else if (solo) {
             unlock();
+            if (msg.type === 'lane' && localPilot && phase === 'playing') {
+                BouncingBabies.move(localPilot.game, msg.lane);
+                return;
+            }
             command('solo', msg, true);
         } else if (room.mode === 'host') {
-            // The host plays from its own device: its inputs are applied
-            // locally, exactly like the party games' host & play shortcut.
+            // Host-and-play: this device owns its seat locally.
+            if (msg.type === 'lane' && phase === 'playing') {
+                const mine = entries.find(p => p.id === room.selfId && p.owned === 'local');
+                if (mine) steer(mine, msg.lane);
+                return;
+            }
             command(room.selfId, msg, true);
         }
     }
@@ -622,30 +738,13 @@ let sfxGain;
         $('voice').setAttribute('aria-pressed', String(voiceOn));
     }
 
-    function say(text) {
-        if (!voiceOn || !speechOK || typeof speechSynthesis === 'undefined' || document.hidden) return;
-        try {
-            speechSynthesis.cancel();
-            // Never cancel and speak in the same tick — that wedges Chrome.
-            setTimeout(() => {
-                try {
-                    const u = new SpeechSynthesisUtterance(text);
-                    u.rate = 1; u.pitch = 1;
-                    speechSynthesis.speak(u);
-                } catch (_) { /* speech stays silent; the game carries on */ }
-            }, 0);
-        } catch (_) {}
+    // Voices, ranking and iOS unlocking live in bouncingbabies-sound.js.
+    function say(line) {
+        if (voiceOn) BBSound.say(line);
     }
 
-    // iOS grants permission to speak ONCE, only inside a user gesture. Call
-    // this from every input path; the first tap anywhere spends one silent
-    // utterance on it.
     function primeSpeech() {
-        if (speechOK || typeof speechSynthesis === 'undefined') return;
-        try {
-            speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
-            speechOK = true;
-        } catch (_) { /* speech stays off — say() guards anyway */ }
+        BBSound.prime();
     }
 
     function playSolo() {
@@ -777,6 +876,9 @@ let sfxGain;
         text('notice', '');
     }
     renderMenu();
+    // A self-playing demo under the title - not on a join link, where the form matters.
+    if (fromQR) $('marquee').hidden = true;
+    else BBArt.attract($('marquee'));
     // The scoreboard link opens in TV layout at once; with a valid code it
     // also joins the room as a watching TV, so a second screen goes straight
     // to the scoreboard.
@@ -798,14 +900,6 @@ let sfxGain;
     // Tapping a role chip commits it — from then on the page behaves like a
     // normal open (the remembered role drives promotion and inert states).
     window.addEventListener('dsh-role', () => { if (!room.mode && !solo) { qrSilent = false; renderMenu(); } });
-    setInterval(() => {
-        // A phone re-measures its up-link every couple of seconds - but only while
-        // the heartbeat timer is on, so a silenced phone (the shared stopHeartbeat)
-        // really does fall silent and the host stops counting it, exactly like the
-        // self-contained games. Spectator TVs need no ping: they time the keyframes
-        // that arrive anyway.
-        if (room.mode === 'phone' && (typeof _hbTimer !== 'undefined' && _hbTimer)) ping();
-    }, 2000);
     if (tvSim) start();
     else if (playerSim) { solo = true; start(); }
 
@@ -813,15 +907,23 @@ let sfxGain;
     $('start').onclick = $('again').onclick = () => send({ type: 'start', skipIntro: alwaysSkip });
     $('sound').onclick = () => {
         sound = !sound;
-        if (sfxGain) sfxGain.gain.value = sound ? .43 : 0;
-        if (sound) unlock();
+        BBSound.setSound(sound);
         try { localStorage.setItem('bouncingbabies-sound', sound ? 'on' : 'off'); } catch (_) {}
         updateSoundLabel();
     };
     updateSoundLabel();
+    BBSound.setSound(sound);
+    $('music').onclick = () => {
+        musicPref = musicOn() ? 'off' : 'on';
+        try { localStorage.setItem('bouncingbabies-music', musicPref); } catch (_) {}
+        unlock();
+        updateMusicLabel();
+    };
+    updateMusicLabel();
     $('voice').onclick = () => {
         voiceOn = !voiceOn;
         primeSpeech();
+        if (!voiceOn) BBSound.hush();
         if (voiceOn) say('Commentary on');
         try { localStorage.setItem('bouncingbabies-voice', voiceOn ? 'on' : 'off'); } catch (_) {}
         updateVoiceLabel();
@@ -829,7 +931,7 @@ let sfxGain;
     updateVoiceLabel();
     $('intro-skip').onclick = () => {
         if (room.mode === 'phone') send({ type: 'skip_intro' });
-        else endIntro();
+        else skipIntro();
     };
     $('intro-always').onchange = event => {
         alwaysSkip = event.target.checked;
@@ -842,7 +944,7 @@ let sfxGain;
     // could not cross two lanes in under two round trips.
     function myLane(self) {
         if (room.mode === 'phone') {
-            const lane = mirror ? mirror.laneOf() : null;
+            const lane = localPilot ? localPilot.game.lane : null;
             if (lane !== null) return lane;
         } else {
             const mine = entries.find(p => p.id === (solo ? 'solo' : room.selfId));
@@ -852,7 +954,16 @@ let sfxGain;
     }
 
     function nudge(delta) {
-        const self = view.rows?.find(p => p.id === (solo ? 'solo' : room.mode === 'host' ? room.selfId : view.self));
+        // Trust this device's own sim, not a possibly-stale host row.
+        if (room.mode === 'phone' || solo) {
+            const pilot = localPilot || entries.find(p => p.owned === 'local') || entries[0];
+            if (!pilot || phase !== 'playing' || pilot.game.phase !== 'playing') return;
+            const current = pilot.game.lane;
+            const lane = Math.max(0, Math.min(2, current + delta));
+            if (lane !== current) send({ type: 'lane', lane });
+            return;
+        }
+        const self = view.rows?.find(p => p.id === (room.mode === 'host' ? room.selfId : view.self));
         if (!self || view.phase !== 'playing' || self.status !== 'playing') return;
         const current = myLane(self);
         const lane = Math.max(0, Math.min(2, current + delta));
@@ -861,7 +972,12 @@ let sfxGain;
 
     for (const button of pads) {
         const delta = Number(button.dataset.delta);
-        button.onpointerdown = event => { if (event.button === 0) nudge(delta); };
+        button.onpointerdown = event => {
+            if (event.button !== 0) return;
+            button.classList?.add('pressed');
+            nudge(delta);
+        };
+        button.onpointerup = button.onpointercancel = button.onpointerleave = () => button.classList?.remove('pressed');
         button.onclick = event => { if (event.detail === 0) nudge(delta); };
     }
 
@@ -887,219 +1003,72 @@ let sfxGain;
         }
     });
 
-    function draw(ctx, game) {
-        function rect(x, y, width, height, color) {
-            ctx.fillStyle = color;
-            ctx.fillRect(Math.round(x), Math.round(y), width, height);
-        }
-
-        function sprite(pattern, x, y, mirror = false) {
-            for (const [r, row] of pattern.entries()) {
-                for (let c = 0; c < row.length; c++) {
-                    const color = pixelColors[row[c]];
-                    if (color) rect(x + (mirror ? row.length - c - 1 : c), y + r, 1, 1, color);
-                }
-            }
-        }
-
-        function caption(label, x, y, color = white, size = 9, align = 'left') {
-            ctx.font = 'bold ' + size + 'px monospace';
-            ctx.textAlign = align;
-            ctx.fillStyle = color;
-            ctx.fillText(label, x, y);
-        }
-
-        function building(time, wave) {
-            rect(0, 27, 24, floor - 27, magenta);
-            rect(0, 27, 24, 2, white);
-            rect(23, 28, 1, floor - 28, white);
-            for (const y of [39, 65, 91, 117, 143]) {
-                rect(0, y, 23, 15, white);
-                rect(0, y + 1, 22, 13, '#000');
-                const burning = y === 65 || (Math.floor(time * 3 + y + wave) % 6 < 3);
-                if (burning) sprite(fire, 5 + Math.floor(time * 8 + y) % 5, y + 1, Math.floor(time * 5 + y) % 2 === 0);
-            }
-            sprite(fire, 5 + Math.floor(time * 7) % 5, 16, Math.floor(time * 4) % 2 === 0);
-        }
-
-        function ambulance(time) {
-            // A proper ambulance: white box body, cab window, a medical cross
-            // on the patient area, and a flashing roof light bar — no pole
-            // beacon, so it stops reading as a fire truck.
-            rect(281, 157, 39, 25, white);
-            rect(294, 178, 26, 6, magenta);
-            rect(285, 162, 12, 13, '#140d17');
-            rect(285, 176, 36, 1, magenta);
-            rect(307, 152, 9, 3, Math.floor(time * 5) % 2 ? cyan : white);
-            rect(304, 155, 15, 1, magenta);
-            rect(301, 180, 17, 9, magenta);
-            rect(299, 182, 21, 5, magenta);
-            rect(303, 182, 13, 5, '#000');
-            rect(307, 183, 5, 3, white);
-            rect(308, 163, 7, 3, magenta);
-            rect(310, 161, 3, 7, magenta);
-        }
-        const { time, lane, babies, effects, wave, saved, chances } = game;
-        rect(0, 0, WIDTH, HEIGHT, '#000');
-        building(time, wave);
-        ambulance(time);
-        rect(0, floor, WIDTH, 1, white);
-        for (let i = 0; i < chances; i++) sprite(child, 31 + i * 16, 5);
-        caption('WAVE ' + String(wave).padStart(2, '0'), 130, 12, cyan);
-        caption('SAVED ' + String(saved).padStart(3, '0'), 311, 12, white, 9, 'right');
-        for (let i = 0; i < 3; i++) {
-            const x = POSITIONS[i + 1].x;
-            const active = i === lane;
-            rect(x - 16, floor + 1, 32, 1, active ? cyan : '#63345d');
-        }
-        const x = POSITIONS[lane + 1].x;
-        sprite(firefighter, x - 28, 177);
-        sprite(firefighter, x + 17, 177, true);
-        const bounce = effects.some(e => e.kind === 'bounce' && e.lane === lane && time - e.at < .12);
-        rect(x - 18, NET, 36, 1, magenta);
-        rect(x - 12, NET + (bounce ? 3 : 1), 24, 1, white);
-        for (const baby of babies) {
-            const p = BouncingBabies.pointFor(baby, time);
-            // A mirror that was corrected shows the baby gliding to its true place, not jumping.
-            const glide = game.shift && game.shift[baby.born];
-            if (glide) {
-                const k = Math.exp(-(time - glide.at) / .12);
-                if (k < .02) delete game.shift[baby.born];
-                else { p.x += glide.dx * k; p.y += glide.dy * k; }
-            }
-            // ~1.25 spins a second, from each baby's own launch. The tumble is
-            // core game animation, so it always spins (reduced-motion only
-            // calms the decorative splat effects).
-            const frame = spinFrames[Math.floor((time - (baby.born ?? baby.start)) * 5) % 4];
-            sprite(frame, p.x - Math.round(frame[0].length / 2), p.y - Math.round(frame.length / 2));
-        }
-        for (const effect of effects) {
-            const cx = POSITIONS[effect.lane + 1].x;
-            if (effect.kind === 'miss') {
-                caption('MISS', cx, 158, magenta, 9, 'center');
-                // Time penalty is the race cost — show it next to the splat so
-                // players learn misses delay the wave, not only spend a chance.
-                if (time - effect.at < .55) caption('+TIME', cx, 148, cyan, 8, 'center');
-                // Cartoon splat: the baby tumbles off the net, flattens with a
-                // dust puff, and sits dazed under orbiting dizzy stars.
-                const age = time - effect.at;
-                if (age < .15) {
-                    const f = age / .15;
-                    const y = NET - 7 + (floor - 7 - (NET - 7)) * f * f;
-                    sprite(spinFrames[Math.floor(age * 26) % 4], cx - 6, Math.round(y));
-                } else if (age < .26) {
-                    const flat = ['..wwwwwwwwww..', 'wwwwwwwwwwwwww', 'wwwwwwwwwwwwww'];
-                    sprite(flat, cx - 7, floor - 9);
-                    for (const [dx, dy] of [[-10, -1], [10, -1], [-7, 1], [7, 1]]) {
-                        rect(cx + dx, floor - 8 + dy, 2, 2, '#cfc3d8');
-                    }
-                } else if (!reduced) {
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, 1 - (age - .26) / .3);
-                    const flat = ['..wwwwwwwwww..', 'wwwwwwwwwwwwww', 'wwwwwwwwwwwwww'];
-                    sprite(flat, cx - 7, floor - 9);
-                    for (let s = 0; s < 3; s++) {
-                        const ang = age * 9 + s * 2.1;
-                        const sx = cx + Math.round(Math.cos(ang) * 9);
-                        const sy = floor - 14 + Math.round(Math.sin(ang) * 4);
-                        rect(sx, sy - 1, 1, 3, s % 2 ? magenta : cyan);
-                        rect(sx - 1, sy, 3, 1, s % 2 ? magenta : cyan);
-                    }
-                    ctx.restore();
-                } else {
-                    const flat = ['..wwwwwwwwww..', 'wwwwwwwwwwwwww', 'wwwwwwwwwwwwww'];
-                    sprite(flat, cx - 7, floor - 9);
-                }
-            } else if (time - effect.at < .20) {
-                rect(cx - 9, NET - 4, 2, 2, cyan);
-                rect(cx + 8, NET - 5, 2, 2, white);
-            }
-        }
-        if (game.phase === 'won') caption('RESCUE COMPLETE', WIDTH / 2, 83, cyan, 16, 'center');
-        else if (game.phase === 'over') caption('RESCUE OVER', WIDTH / 2, 83, magenta, 16, 'center');
-        else if (game.launched === 0) {
-            const tag = game.zigzag ? ' · ZIGZAG' : (wave === 5 ? ' · FINALE' : '');
-            caption(wave === 1 ? 'READY' : 'WAVE ' + wave + tag, WIDTH / 2, 83, cyan, 14, 'center');
-        }
-    }
-
-    function fieldCaption(label, x, y, color, size) {
-        localCtx.font = 'bold ' + size + 'px monospace';
-        localCtx.textAlign = 'center';
-        localCtx.fillStyle = color;
-        localCtx.fillText(label, x, y);
-    }
-
     function frame(now) {
+        soundtrack();
         // step() no longer cares how time is sliced, so a slow frame can be stepped
         // whole (up to a tab-switch guard) instead of running the sim slow.
         const dt = Math.min(.1, (now - (previousFrame || now)) / 1000);
         previousFrame = now;
-        const mirrored = room.mode === 'viewer' || room.mode === 'phone';
         const sounds = new Set();
-        if (mirrored && mirror) {
-            // Nothing of our own to step: ask the mirror what the host's world
-            // looks like at the time this screen has chosen to show.
-            const out = mirror.advance(performance.now());
-            if (out.ready) {
-                entries = out.worlds;
-                // after a long stall (a hidden tab) the catch-up would be a fanfare of every sound at once
-                if (dt < .1) out.events.forEach(event => sounds.add(event));
-            }
-        }
-        if ((phase === 'playing' || mirrored) && entries.length) {
-            const seats = mirrored ? [] : room.roster();
+        // A device steps only the pilots it owns. Everyone else's rescue is exactly what
+        // they last reported, and big screens replay it a moment late.
+        const elapsed = Math.max(0, Math.min(10, (now - (frameWall || now)) / 1000));
+        frameWall = now;
+        if (phase === 'playing' && entries.length) {
+            const seats = (room.mode === 'viewer' || room.mode === 'phone') ? [] : room.roster();
             let changed = false;
             for (const pilot of entries) {
                 const seat = seats.find(p => p.id === pilot.id);
-                pilot.online = solo || simulation || mirrored || Boolean(seat?.online);
+                pilot.online = solo || simulation || room.mode === 'phone' || room.mode === 'viewer' || Boolean(seat?.online);
                 if (!active(pilot)) continue;
-                if (pilot.online) {
-                    if (mirrored) {
-                        // drawn from the mirror's replay - nothing to step here
-                    } else {
-                        const events = (pilot.carry || []).concat(BouncingBabies.step(pilot.game, Math.max(0, dt - (pilot.ahead || 0))));
-                        pilot.carry = null;
-                        pilot.ahead = 0;
-                        for (const event of events) sounds.add(event);
-                        // The room's commentary: the authoritative device turns
-                        // whoever's notable moments into one spoken line.
-                        if (solo || room.mode === 'tv' || room.mode === 'host') {
-                            const label = (solo ? '' : (pilot.logo ? pilot.logo + ' ' : '')) + pilot.name;
-                            const bounces = events.filter(event => event === 'bounce').length;
-                            let line = null;
-                            if (events.includes('won')) line = (solo ? 'You' : label) + ' cleared wave 5!';
-                            else if (events.includes('over')) line = label + ' is out — ' + pilot.game.saved + ' rescued';
-                            else if (bounces >= 3) line = label + ' triple-bounced!';
-                            else if (bounces >= 2) line = label + ' double-bounced!';
-                            else if (events.includes('miss')) {
-                                line = solo
-                                    ? 'Miss! Time penalty — ' + pilot.game.chances + ' chance' + (pilot.game.chances === 1 ? '' : 's') + ' left'
-                                    : label + ' missed — delayed · ' + pilot.game.chances + ' left';
-                            }
-                            if (solo && pilot.game.wave !== soloWave) {
-                                soloWave = pilot.game.wave;
-                                line = 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''));
-                            } else if (!solo && pilot.id === room.captain() && pilot.game.wave !== captainWave) {
-                                captainWave = pilot.game.wave;
-                                line = 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''));
-                            }
-                            if (line && line !== comment) {
-                                comment = line;
-                                commentSeq++;
-                            }
-                        }
+                if (!pilot.online) {
+                    if (seat?.awaySince != null && now - seat.awaySince >= RetroRooms.AWAY_LIMIT) {
+                        pilot.forfeit = true;
+                        changed = true;
                     }
-                } else if (seat?.awaySince != null && now - seat.awaySince >= RetroRooms.AWAY_LIMIT) {
-                    pilot.forfeit = true;
-                    changed = true;
+                } else if (pilot.owned === 'local') {
+                    // In a room your rescue carries on while you look away, like everyone's.
+                    const events = BouncingBabies.step(pilot.game, room.mode ? elapsed : dt);
+                    for (const event of events) sounds.add(event);
+                    const label = (solo ? '' : (pilot.logo ? pilot.logo + ' ' : '')) + pilot.name;
+                    const bounces = events.filter(event => event === 'bounce').length;
+                    let line = null;
+                    let notable = null;
+                    if (events.includes('won')) { line = (solo ? 'You' : label) + ' cleared wave 5!'; notable = 'won'; }
+                    else if (events.includes('over')) { line = label + ' is out — ' + pilot.game.saved + ' rescued'; notable = 'over'; }
+                    else if (bounces >= 3) line = label + ' triple-bounced!';
+                    else if (bounces >= 2) line = label + ' double-bounced!';
+                    else if (events.includes('miss')) {
+                        notable = 'miss';
+                        line = solo
+                            ? 'Miss! Time penalty — ' + pilot.game.chances + ' chance' + (pilot.game.chances === 1 ? '' : 's') + ' left'
+                            : label + ' missed — delayed · ' + pilot.game.chances + ' left';
+                    } else if (events.includes('wave')) notable = 'wave';
+                    if (solo && pilot.game.wave !== soloWave) {
+                        soloWave = pilot.game.wave;
+                        line = 'Wave ' + pilot.game.wave + (pilot.game.zigzag ? ' — zig-zag!' : (pilot.game.wave === 5 ? ' — finale' : ''));
+                    }
+                    if (line && line !== comment && (solo || room.mode === 'host' || room.mode === 'tv')) {
+                        comment = line;
+                        commentSeq++;
+                    }
+                    if (notable || now - (pilot.reported || 0) > REPORT_MS) snapshot(pilot, notable);
+                } else if (room.mode === 'tv' || room.mode === 'host') {
+                    // a phone that stops reporting is not waited for, however open its connection
+                    pilot.heard = pilot.heard || performance.now();
+                    if (performance.now() - pilot.heard > RetroRooms.AWAY_LIMIT) {
+                        pilot.forfeit = true;
+                        changed = true;
+                    }
                 }
                 // Bots play like people: they only react as the baby nears the
-                // net, and each occasionally misreads a catch — Aster is the
-                // steadiest, Rory the most distractible. The wrong-lane misses
+                // net, and each occasionally misreads a catch — Rory is the most
+                // distractible. Ace, the first, never misses but has only a person's
+                // hands (BouncingBabies.autoplay), so the demo shows every wave. The wrong-lane misses
                 // keep an attract demo honest, and tvSim ends the round when
                 // anyone runs out of chances, so the demo loops.
-                if (pilot.bot) {
+                if (pilot.bot && pilot.slot === 0) BouncingBabies.autoplay(pilot.game, pilot.hands || (pilot.hands = {}));
+                else if (pilot.bot) {
                     if (!pilot.ai) pilot.ai = { skill: [0.04, 0.07, 0.11, 0.16][pilot.slot] ?? 0.1, baby: null, leg: -1, target: 0 };
                     const ai = pilot.ai;
                     const next = pilot.game.babies.filter(b => b.leg < 3)
@@ -1123,75 +1092,55 @@ let sfxGain;
             // First pilot to clear wave 5 ends the round for EVERYONE — misses
             // delay a pilot's schedule, so a clean run usually gets there first
             // and the rest never finish. Also ends when nobody is still playing.
-            // TV sim ends if any bot drops out so the attract loop turns over;
+            // TV sim plays on as bots drop out, until one clears wave 5 (or all are out);
             // player sim ends when the human is done.
             const someoneWon = entries.some(p => p.game.phase === 'won');
+            // Room host (TV / host-and-play / solo / sim) owns phase transitions.
+            // Phones only report; they follow host views into results.
+            const isRoomHost = solo || simulation || room.mode === 'tv' || room.mode === 'host';
             const roundOver = simulation
-                ? (tvSim ? (someoneWon || entries.some(p => !active(p))) : playerSim && !entries.some(p => !p.bot && active(p)))
-                : (someoneWon || !entries.some(active));
-            if (!mirrored) stepWall = performance.now();
-            // The fanfare plays once when the round ends. A mirrored screen keeps running
-            // through the results, where roundOver stays true - it used to schedule the
-            // whole fanfare on every frame for as long as the scores were up.
-            if (roundOver && !solo && !playerSim && !(mirrored && wonPlayed)) sounds.add('win');
-            // Solo victory also gets the fanfare once.
-            if (roundOver && solo && someoneWon && !wonPlayed) sounds.add('win');
-            wonPlayed = roundOver;
+                ? (tvSim ? (someoneWon || !entries.some(active)) : playerSim && !entries.some(p => !p.bot && active(p)))
+                : isRoomHost && decided(performance.now());
+            // a big screen's other pilots make their noises from the replay
+            const shown = room.mode === 'tv' || room.mode === 'viewer'
+                ? entries.map(p => p.owned === 'local' ? p : { ...p, game: replayed(p, sounds) })
+                : entries;
+            if (roundOver && isRoomHost && !wonPlayed) sounds.add('win');
+            if (room.mode === 'phone' && someoneWon && !wonPlayed) { sounds.add('win'); wonPlayed = true; }
+            if (isRoomHost) wonPlayed = roundOver;
             sounds.forEach(beep);
-            if (!mirrored && roundOver) {
+            if (isRoomHost && roundOver) {
                 phase = 'results';
                 room.prune();
                 changed = true;
                 if (tvSim) setTimeout(() => { if (phase === 'results') start(); }, 4500);
             }
-            if (!mirrored) {
-                const hosting = room.mode === 'tv' || room.mode === 'host';
+            if (isRoomHost) {
                 if (changed) publish();
-                else if ([...sounds].some(event => ['save', 'miss', 'wave', 'over', 'won'].includes(event))) { if (hosting) queuePublish(); else publish(); }
-                // a keyframe at least twice a second, so a late joiner or a spectator's
-                // clock never waits on something to happen
-                else if (hosting && phase === 'playing' && performance.now() - lastFull >= KEYFRAME_MS) publish();
+                else if (phase === 'playing' && performance.now() - lastFull >= KEYFRAME_MS) publish();
             }
             if (solo || room.mode === 'host') {
-                const mine = entries.find(p => p.id === (solo ? 'solo' : room.selfId)) || entries[0];
+                const mine = entries.find(p => p.owned === 'local') || entries.find(p => p.id === (solo ? 'solo' : room.selfId)) || entries[0];
                 draw(localCtx, mine.game);
                 if (view.phase === 'playing') text('scoreline', scoreText(rowFor(mine)));
             } else if (room.mode === 'phone') {
-                draw(localCtx, entries[0].game);
-                if (view.phase === 'playing' && !$('pad').hidden) text('scoreline', scoreText(rowFor(entries[0])));
+                const mine = localPilot || entries[0];
+                if (mine) {
+                    draw(localCtx, mine.game);
+                    if (view.phase === 'playing' && !$('pad').hidden) text('scoreline', scoreText(rowFor(mine)));
+                }
             }
-            else renderBoards(entries, pilot => active(pilot) && !pilot.online ? 'Reconnecting…' : label(rowFor(pilot)), draw);
+            else renderBoards(shown, pilot => active(pilot) && !pilot.online ? 'Reconnecting…' : label(rowFor(pilot)), draw);
         }
-        if (phase === 'intro' && introGame && (solo || room.mode === 'host' || room.mode === 'tv')) {
-            // The skippable tutorial plays itself: a bot catches every baby
-            // while staged captions explain the game.
-            const events = BouncingBabies.step(introGame, dt);
-            const next = introGame.babies.filter(b => b.leg < 3)
-                .sort((a, b) => (a.start + a.legMs[a.leg]) - (b.start + b.legMs[b.leg]))[0];
-            if (next && introGame.time >= next.start + next.legMs[next.leg] - .5) {
-                BouncingBabies.move(introGame, next.leg);
+        if (view.phase === 'intro') {
+            if (briefing) {
+                const moved = briefing.tick(performance.now());
+                if (moved === 'done') endIntro();
+                else if (moved) { introScene = briefing.scene; publish(); }
             }
-            events.forEach(event => beep(event));
-            draw(localCtx, introGame);
-            const stage = introGame.saved > 0 ? 2 : (introGame.babies[0]?.leg >= 1 ? 1 : 0);
-            if (stage !== spokenStage) {
-                spokenStage = stage;
-                say(stage === 0 ? 'Move the net to catch the baby.'
-                    : stage === 1 ? 'Bounce it! One net, three bounces.'
-                    : 'Saved, into the ambulance! Tap skip to start.');
+            if (view.phase === 'intro') {
+                BBIntro.render(localCtx, view.intro || 0, { sounds: briefing !== null });
             }
-            if (stage === 0) {
-                fieldCaption('MOVE THE NET', WIDTH / 2, 28, cyan, 12);
-                fieldCaption('TO CATCH THE BABY', WIDTH / 2, 42, white, 9);
-            } else if (stage === 1) {
-                fieldCaption('BOUNCE IT!', WIDTH / 2, 28, cyan, 12);
-                fieldCaption('ONE NET, THREE BOUNCES', WIDTH / 2, 42, white, 9);
-            } else {
-                fieldCaption('SAVED — INTO THE AMBULANCE!', WIDTH / 2, 28, cyan, 12);
-                fieldCaption('TAP SKIP TO START', WIDTH / 2, 42, white, 9);
-            }
-            fieldCaption('← → MOVE THE NET', WIDTH / 2, 191, magenta, 8);
-            if (performance.now() - introAt > 11000) endIntro();
         }
         requestAnimationFrame(frame);
     }
