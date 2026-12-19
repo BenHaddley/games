@@ -12,7 +12,7 @@ const BBIntro = (() => {
             cues: [[0, { right: 'palm' }], [.17, { right: 'explain' }], [.5, { right: 'thumb' }], [.72, { mood: 'wink', left: 'shrug', right: 'shrug' }]] },
         { kind: 'demo', line: 'My crew holds the net. You tell them where. Tap left or right, and get it under the baby.',
             cues: [[0, { right: 'point' }], [.55, {}]] },
-        { kind: 'demo', line: 'Boing! Boing! Boing! Three bounces, and into the ambulance. Beautiful.',
+        { kind: 'demo', line: 'Three bounces, and into the ambulance. Beautiful.',
             cues: [[0, {}], [.72, { mood: 'wink', right: 'thumb' }]] },
         { kind: 'camera', line: 'Miss one and you lose a chance, and some time. Miss five and you are out. Clear five waves to win!',
             cues: [[0, { mood: 'worried', right: 'point' }], [.46, { mood: 'worried', right: 'five' }], [.72, { right: 'thumb' }]] },

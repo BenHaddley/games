@@ -607,6 +607,74 @@ const BBArt = (() => {
         banners(ctx, view, game, wall);
     }
 
+    // The send-off after wave 5: the fire is out, the babies board the ambulance, it
+    // drives away siren going, and the crew cheers. `t` is seconds since the last rescue.
+    const DEPART = 1.5;              // when the ambulance pulls away
+    function finale(ctx, t, { title, sub }) {
+        prepare(ctx);
+        const still = calm();
+        ctx.drawImage(backdrop(SKIES.length - 1), 0, 0, WIDTH, HEIGHT + 1);
+        ctx.drawImage(tower(), 0, 0, 32, HEIGHT + 1);
+        smoke(ctx, t, 0);
+
+        if (!still) for (let burst = 0; burst < 3; burst++) {
+            const turn = t * .9 + burst / 3, age = turn % 1;
+            const cx = 80 + burst * 80, cy = 70 + noise(burst + Math.floor(turn) * 5) * 30;
+            for (let i = 0; i < 18; i++) {
+                const a = i / 18 * Math.PI * 2;
+                rect(ctx, cx + Math.cos(a) * age * 36, cy + Math.sin(a) * age * 36 + age * age * 14, 2, 2,
+                    ONESIES[(i + burst) % 4], 1 - age);
+            }
+        }
+
+        // the ambulance, half as big again for its big moment
+        const gone = Math.max(0, t - DEPART);
+        const x = still ? 90 : 90 + 42 * gone * gone;
+        const y = 133 + (!still && gone > 0 ? Math.floor(t * 16) % 2 : 0);
+        ctx.drawImage(ambulanceBody(), snap(x), snap(y), 69, 60);
+        const flash = still ? 0 : Math.floor(t * 6) % 2;
+        rect(ctx, x + 36, y + 3, 10, 5, flash ? '#ff3b4f' : '#7a2030');
+        rect(ctx, x + 48, y + 3, 10, 5, flash ? '#1f3a78' : '#55c8ff');
+        rect(ctx, x + (flash ? 30 : 46), y - 3, 18, 14, flash ? '#ff3b4f' : '#55c8ff', .22);
+        // three passengers at the back window
+        for (let i = 0; i < 3; i++) {
+            const boards = .25 + i * .35, hop = still ? 1 : Math.min(1, (t - boards) / .4);
+            if (hop < 0) continue;
+            const from = 40 + i * 6, to = x + 13 + i * 8;
+            const px = from + (to - from) * hop;
+            const py = 180 + (y + 24 - 180) * hop - (hop < 1 ? Math.sin(hop * Math.PI) * 30 : 0);
+            kit.baby(ctx, px, py, hop < 1 ? Math.floor(t * 10) : 0, ONESIES[i]);
+        }
+        if (!still && gone > 0 && x < WIDTH) {
+            for (let i = 0; i < 5; i++) {
+                const age = (t * 2.4 + i / 5) % 1;
+                blob(ctx, x - 4 - age * 30, y + 52 - age * 9, 2 + age * 5, '#cfc3d8', .55 * (1 - age));
+            }
+            if (gone > .5) caption(ctx, 'NEE NAW!', x + 30, y - 8, flash ? '#ff8f9f' : LANE_COLOR, 9);
+        }
+
+        // the crew, cheering in the road
+        const man = sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), false);
+        const twin = sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), true);
+        [112, 152, 196, 240].forEach((cx, i) => {
+            const jump = still ? 0 : Math.abs(Math.sin(t * 6 + i * 1.4)) * 9;
+            rect(ctx, cx - 8, FLOOR + 3, 18, 2, '#000000', .4);
+            stamp(ctx, i % 2 ? twin : man, cx - 9, 170 - jump, 1.5);
+            if (!still && Math.floor(t * 1.5 + i) % 4 === 0) caption(ctx, i % 2 ? 'YAY!' : 'HOORAY!', cx, 160 - jump, '#ffe45c', 7);
+        });
+
+        const drop = still ? 1 : Math.min(1, t / .35);
+        const top = -50 + 78 * drop;
+        rect(ctx, 14, top, 292, 42, '#12091f', .86);
+        for (let i = 16; i < 300; i += 12) {
+            rect(ctx, i, top - 2, 6, 2, '#ffe45c');
+            rect(ctx, i + 4, top + 42, 6, 2, '#ffe45c');
+        }
+        // monospace runs about .6 of its size per letter: shrink a long name to fit
+        caption(ctx, title, WIDTH / 2, top + 23, LANE_COLOR, Math.min(20, Math.floor(280 / (title.length * .62))));
+        caption(ctx, sub, WIDTH / 2, top + 36, '#ffe45c', 8);
+    }
+
     // The title-screen demo: a perfect little rescue that plays itself while the menu shows.
     function attract(canvas) {
         if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return;
@@ -639,5 +707,5 @@ const BBArt = (() => {
         }
     };
 
-    return { draw, attract, kit };
+    return { draw, finale, attract, kit };
 })();

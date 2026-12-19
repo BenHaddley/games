@@ -144,6 +144,17 @@ const BBSound = (() => {
             noise(.5, { vol: .16, when: .36, freq: 5000 });
             duck(.9);
         },
+        sendoff() {
+            // a ragged "hoo-ray" from the crew, then the ambulance's two-tone as it leaves
+            for (const [when, pitch] of [[.15, 330], [.2, 415], [.27, 494], [.75, 370], [.8, 466], [.88, 554]]) {
+                wobble([pitch * .85, pitch * 1.25, pitch], .42, { type: 'sawtooth', vol: .05, when, rate: 7, depth: 9, lp: 1800 });
+            }
+            noise(1.1, { vol: .1, when: .15, type: 'bandpass', freq: 1500 });
+            for (let i = 0; i < 7; i++) {
+                tone(i % 2 ? 660 : 880, .4, { type: 'square', vol: .13 * (1 - i / 9), when: 1.5 + i * .42, lp: 2000 });
+            }
+            duck(4.4);
+        },
         win() {
             // opens with the title theme's own hook, then the flourish
             [[76, 0], [79, .11], [84, .22], [79, .39], [81, .5], [84, .61], [88, .78]].forEach(([n, when]) => {

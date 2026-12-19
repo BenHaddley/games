@@ -27,6 +27,7 @@ test('tvsimulation self-plays a round to the results board with no errors', asyn
     // The round ends in the results screen (briefly, then a fresh flight starts).
     await expect(page.locator('#results')).toBeVisible({ timeout: 120_000 });
     await expect(page.locator('#standings li').first()).toContainText('Cleared in');
+    await expect(page.locator('#demo-next')).toContainText('next rescue in');   // the loop says it is one
     expect(errors, 'no console/page errors during a full simulated round').toEqual([]);
 });
 
@@ -72,6 +73,23 @@ test('Play solo starts a one-net rescue with no captain UI', async ({ page }) =>
     await page.getByRole('button', { name: 'Skip ⏭' }).click();
     await expect(page.locator('#scoreline')).toHaveText(/Wave/, { timeout: 120_000 });
     expect(errors).toEqual([]);
+});
+
+test('the face picker offers twelve faces and more on request, without losing the name', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto('/bouncingbabies.html');
+    const faces = page.locator('#faces .logo');
+    await expect(faces).toHaveCount(12);
+    await page.locator('#pilot').fill('Nia');
+    const before = await faces.allTextContents();
+    await page.getByRole('button', { name: /Show other faces/ }).click();
+    await expect.poll(async () => (await faces.allTextContents()).join()).not.toBe(before.join());
+    await expect(page.locator('#pilot')).toHaveValue('Nia');
+    const face = await faces.nth(7).textContent();
+    await faces.nth(7).click();
+    await expect(page.locator('#faces .logo.sel')).toHaveText(face);
+    await page.reload();
+    await expect(page.locator('#faces .logo.sel')).toHaveText(face);
 });
 
 test('the fourth THIS-DEVICE role promotes the solo card and inerts the captain card', async ({ page }) => {
@@ -299,4 +317,37 @@ test('a phone that goes silent mid-round cannot hold the room hostage', async ({
     // was never coming back.
     await expect(ann.locator('#results')).toBeVisible({ timeout: 150_000 });
     await expect(host.locator('#results')).toBeVisible();
+});
+
+test('a phone that dozed off before the restart is back in the race when it wakes', async ({ browser }) => {
+    const tv = await browser.newPage({ viewport: TV });
+    await tv.goto('/bouncingbabies.html');
+    await tv.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect.poll(() => tv.evaluate(() => (typeof roomCode !== 'undefined' ? roomCode : null)), { timeout: 30_000 }).toMatch(/^[A-Z]{4}$/);
+    const code = await tv.evaluate(() => roomCode);
+
+    const join = async name => {
+        const context = await browser.newContext({ viewport: PHONE });
+        await context.addInitScript(() => localStorage.setItem('bouncingbabies-intro', 'off'));
+        const page = await context.newPage();
+        await page.goto('/bouncingbabies.html?room=' + code);
+        await page.locator('input[placeholder="Enter name"]').first().fill(name);
+        await page.getByRole('button', { name: /Join with your phone/ }).first().click();
+        await expect.poll(() => tv.evaluate(() => connectedPlayers().map(p => p.name)), { timeout: 45_000 }).toContain(name);
+        return page;
+    };
+    const ann = await join('Ann'), bo = await join('Bo');
+
+    // Bo's phone goes quiet, long enough to count as gone, and the captain starts without them
+    await bo.evaluate(() => stopHeartbeat());
+    await expect.poll(() => tv.evaluate(() => connectedPlayers().map(p => p.name)), { timeout: 30_000 }).toEqual(['Ann']);
+    await ann.locator('#start').click();
+    await expect(tv.locator('#boards')).toContainText('Ann', { timeout: 30_000 });
+    await expect(tv.locator('#boards')).not.toContainText('Bo');
+
+    // it wakes: same seat, and into the round that is running
+    await bo.evaluate(() => startHeartbeat(() => hostConn.send({ type: 'hb' })));
+    await expect(bo.locator('#pad')).toBeVisible({ timeout: 30_000 });
+    await expect(tv.locator('#boards')).toContainText('Bo', { timeout: 30_000 });
+    for (const page of [tv, ann, bo]) await page.context().close();
 });

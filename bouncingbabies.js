@@ -44,17 +44,25 @@
     const FINISH_WAIT_MS = 8000;   // how long the first finisher waits for race clocks to catch up
     const replays = new Map(); // big screens: id -> { mirror, world, heard }
     let replayRound = -1;      // spectator: the round its replays belong to
+    const FINALE_MS = 5000;    // the wave-5 send-off, before the results card
+    const AGAIN_GUARD_MS = 2000; // thumbs are still tapping: "Play again" waits this long
+    const DEMO_SECONDS = 5;    // how long the looping demo holds its results
+    let finale = null;         // { from, title, sub } while the send-off plays
+    let againAt = 0;           // performance.now() before which a restart is ignored
+    let finaleTimer = 0, againTimer = 0;
     let firstWinAt = 0;        // host: when the first 'cleared wave 5' came in
     let wonPlayed = false;
     const PUBLISH_MS = 250;    // while playing, full views go out no more often than this...
     const KEYFRAME_MS = 500;   // ...and no less often than this
-    // The skippable pre-round tutorial and the per-player logos.
+    // The skippable pre-round tutorial and the per-player faces.
     let briefing = null;       // the device running the room: directs Chief Pepper (bouncingbabies-intro.js)
     let introScene = 0;
     const briefed = new Set(); // names that have already had the full briefing
     let alwaysSkip = false;
     let hostSkipIntro = false;   // the captain's always-skip pref, for TV-hosted rooms
     const LOGOS = ['🦊', '🐻', '🐸', '🦁', '🐼', '🐯', '🦄', '🐷'];
+    // A player may pick any face in the shared pool; the bots keep to LOGOS.
+    const FACES = typeof AVATAR_POOL !== 'undefined' ? AVATAR_POOL : LOGOS;
     let myLogo = '';
 
     try {
@@ -62,7 +70,9 @@
         alwaysSkip = localStorage.getItem('bouncingbabies-intro') === 'off';
         myLogo = localStorage.getItem('bouncingbabies-logo') || '';
     } catch (_) {}
-    if (!LOGOS.includes(myLogo)) myLogo = LOGOS[Math.floor(Math.random() * LOGOS.length)];
+    const sharedFace = typeof savedAvatar === 'function' ? savedAvatar() : '';
+    if (FACES.includes(sharedFace)) myLogo = sharedFace;   // picked in another game
+    if (!FACES.includes(myLogo)) myLogo = FACES[Math.floor(Math.random() * FACES.length)];
 
     // Attract/demo modes, like the launcher's TV sim / Player sim buttons open
     // for the other games: bots play the game locally — no room, no network.
@@ -224,9 +234,41 @@
         return row.status === 'forfeit' ? count + ' · Disconnected' : count;
     }
 
+    // A round has just ended. If somebody cleared wave 5 this screen plays the send-off
+    // first - purely its own affair: nothing is sent, and the results are already in.
+    function beginEnding(state) {
+        const winners = (state.rows || []).filter(row => row.status === 'won');
+        const mine = solo ? 'solo' : room.mode === 'host' ? room.selfId : state.self;
+        clearTimeout(finaleTimer);
+        clearTimeout(againTimer);
+        finale = null;
+        const wait = winners.length ? FINALE_MS : 0;
+        againAt = performance.now() + wait + AGAIN_GUARD_MS;
+        againTimer = setTimeout(() => { $('again').disabled = false; }, wait + AGAIN_GUARD_MS);
+        if (!winners.length) return;
+        const own = winners.find(row => row.id === mine);
+        const winner = own || winners[0];
+        finale = {
+            from: performance.now(),
+            title: solo || own || winners.length > 1 ? 'EVERYONE SAVED!' : winner.name.toUpperCase() + ' SAVED EVERYONE!',
+            sub: winner.saved + ' BABIES RESCUED'
+        };
+        finaleTimer = setTimeout(() => { finale = null; show(view); }, FINALE_MS);
+        beep('sendoff');
+    }
+
+    // The demo loops: count down on the results card, then fly again.
+    function demoAgain(seconds) {
+        if (view.phase !== 'results') return;
+        if (!seconds) { start(); return; }
+        text('demo-next', 'Demo: next rescue in ' + seconds + '…');
+        setTimeout(() => demoAgain(seconds - 1), 1000);
+    }
+
     function show(state) {
         const before = view.phase;
         view = state;
+        if (state.phase !== before) stayAwake();
         const hostplay = room.mode === 'host';
         const tv = room.mode === 'tv' || room.mode === 'viewer' || tvSim;
         const remote = room.mode === 'phone';
@@ -239,6 +281,9 @@
         const speaking = solo || room.mode === 'host' || (remote && state.self === state.captain);
         const catching = playing && self?.status === 'playing';
         const lead = state.roster?.find(p => p.id === state.captain);
+        if (over && before !== 'results') beginEnding(state);
+        else if (!over && finale) { clearTimeout(finaleTimer); finale = null; }
+        const sendingOff = over && finale !== null;
         // A ?tv= link that has no room view yet (connecting, or the last dial failed) is
         // still the Big screen: keep the TV layout and show the connecting card.
         const waiting = watchWaiting(state);
@@ -255,17 +300,20 @@
         $('lobby').hidden = !(tv || hostplay) || !lobby;
         $('remote-start').hidden = !(remote || hostplay) || !lobby;
         $('start').hidden = !captain;
-        $('game').hidden = !(playing || intro);
-        $('field').hidden = !(solo || hostplay || intro || (remote && playing));
+        $('game').hidden = !(playing || intro || sendingOff);
+        $('field').hidden = !(sendingOff || solo || hostplay || intro || (remote && playing));
         document.body.classList.toggle('briefing', intro);
         $('intro-banner').hidden = $('intro-say').hidden = !intro;
         if (intro) text('intro-line', BBIntro.SCENES[state.intro || 0].line);
-        $('boards').hidden = !tv || intro;
+        $('boards').hidden = !tv || intro || sendingOff;
         $('pad').hidden = !catching;
-        $('keys').hidden = tv || intro;
-        $('controller-name').hidden = !(remote || hostplay) || !self || intro;
-        $('results').hidden = !over;
+        $('keys').hidden = tv || intro || sendingOff;
+        $('scoreline').hidden = sendingOff;
+        $('controller-name').hidden = !(remote || hostplay) || !self || intro || sendingOff;
+        $('results').hidden = !over || sendingOff;
         $('again').hidden = tv || !captain;
+        $('again').disabled = performance.now() < againAt;
+        $('demo-next').hidden = !tvSim;
         $('result-hint').hidden = solo || simulation;
         $('standings').hidden = solo;
         // The skippable tutorial: on the display (or the captain's phone) while
@@ -454,6 +502,7 @@
     }
 
     const room = RetroRooms.connect('bouncingbabies-v3-', {
+        holdMs: 3 * 60000,   // a phone that dozes off keeps its seat
         accepting: () => phase !== 'playing', notice: message => text('notice', message),
         onRoster: bindRoster, onInput: command,
         onFrame(frame) {
@@ -488,6 +537,20 @@
             }
         }
     });
+
+    // A phone that dims while its owner watches the TV drops out of the room, so it is
+    // asked to stay awake for as long as it is in one.
+    let wake = null, waking = false;
+    function stayAwake() {
+        if (wake || waking || typeof navigator === 'undefined' || !navigator.wakeLock) return;
+        if (document.visibilityState !== 'visible' || !(solo || room.mode === 'phone' || room.mode === 'host' || room.mode === 'tv')) return;
+        waking = true;
+        navigator.wakeLock.request('screen').then(lock => {
+            wake = lock;
+            lock.addEventListener('release', () => { wake = null; });
+        }).catch(() => {}).finally(() => { waking = false; });
+    }
+    document.addEventListener('visibilitychange', stayAwake);
 
     // A report from a pilot (a snapshot or a net move), fed to this screen's replay of them.
     function hear(report) {
@@ -651,7 +714,14 @@
         // Lane taps are applied on the phone. The host is told: snapshots
         // and moves, which are the only thing that changes a remote pilot's rescue.
         if ((msg.type === 'progress' || msg.type === 'move') && (phase === 'playing' || phase === 'intro')) {
-            const pilot = entries.find(p => p.id === id);
+            let pilot = entries.find(p => p.id === id);
+            // A seated player whose phone slept through the start joins the race as it wakes.
+            // Race time is each phone's own clock, so starting late costs nothing.
+            const late = !pilot && msg.round === round && room.roster().find(s => s.id === id);
+            if (late) {
+                pilot = { ...late, forfeit: false, ack: 0, owned: 'remote', game: BouncingBabies.create(raceSeed) };
+                entries.push(pilot);
+            }
             if (!pilot || msg.round !== round) return;       // a straggler from the last rescue
             pilot.owned = 'remote';
             pilot.forfeit = false;
@@ -797,6 +867,23 @@
         if (!solo) { unlock(); room.join(ui.vcode, ui.name || 'TV', 'viewer'); }
     };
 
+    // Twelve faces and "Show other faces", from common.js. Painted into its own box so
+    // a reshuffle leaves the name being typed alone.
+    function paintFaces() {
+        const box = $('faces');
+        if (!box) return;
+        box.innerHTML = typeof avatarPicker === 'function'
+            ? avatarPicker({ store: 'bouncingbabies', current: myLogo, pool: FACES, cls: 'logo' })
+            : `<div class="avrow">${LOGOS.map(l => `<div class="logo${l === myLogo ? ' sel' : ''}" onclick="pickAvatar('${l}')">${l}</div>`).join('')}</div>`;
+    }
+    window.pickAvatar = face => {
+        myLogo = face;
+        if (typeof saveAvatar === 'function') saveAvatar(face);
+        try { localStorage.setItem('bouncingbabies-logo', face); } catch (_) {}
+        paintFaces();
+    };
+    window.render = paintFaces;   // common.js calls this after "Show other faces"
+
     function renderMenu() {
         const tvCard = `
         <div class="card">
@@ -816,7 +903,7 @@
                 <input id="pilot" type="text" maxlength="16" placeholder="Enter name" data-save-name value="${escAttr(ui.name)}"
                     autocomplete="nickname" style="text-transform:none" oninput="bb.name=this.value">
             </label>
-            <div class="logo-row">${LOGOS.map(l => `<button type="button" class="logo${l === myLogo ? ' on' : ''}" data-logo="${l}">${l}</button>`).join('')}</div>
+            <div id="faces"></div>
         </div>`;
         const joinCard = `
         <div class="card${fromQR && qrSilent ? ' highlight' : ''}">
@@ -865,13 +952,7 @@
         // the solo role, so its button may legitimately be absent here.
         const soloButton = $('solo-btn');
         if (soloButton) soloButton.onclick = playSolo;
-        for (const button of $('home-cards').querySelectorAll('.logo')) {
-            button.onclick = () => {
-                myLogo = button.dataset.logo;
-                try { localStorage.setItem('bouncingbabies-logo', myLogo); } catch (_) {}
-                for (const other of $('home-cards').querySelectorAll('.logo')) other.classList.toggle('on', other === button);
-            };
-        }
+        paintFaces();
         if (fromQR) $('pilot').focus();
         text('notice', '');
     }
@@ -989,7 +1070,7 @@
             playSolo();
         } else if (event.code === 'Space' && view.phase === 'results' && room.mode !== 'tv') {
             event.preventDefault();
-            send({ type: 'start' });
+            if (performance.now() >= againAt) send({ type: 'start' });
         } else if (!$('pad').hidden) {
             const self = view.rows.find(p => p.id === (solo ? 'solo' : room.mode === 'host' ? room.selfId : view.self));
             const digit = /^(?:Digit|Numpad)([123])$/.exec(event.code);
@@ -1113,7 +1194,10 @@
                 phase = 'results';
                 room.prune();
                 changed = true;
-                if (tvSim) setTimeout(() => { if (phase === 'results') start(); }, 4500);
+                if (tvSim) {
+                    text('demo-next', '');
+                    setTimeout(() => demoAgain(DEMO_SECONDS), someoneWon ? FINALE_MS : 0);   // after the send-off
+                }
             }
             if (isRoomHost) {
                 if (changed) publish();
@@ -1142,6 +1226,7 @@
                 BBIntro.render(localCtx, view.intro || 0, { sounds: briefing !== null });
             }
         }
+        if (finale) BBArt.finale(localCtx, (performance.now() - finale.from) / 1000, finale);
         requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

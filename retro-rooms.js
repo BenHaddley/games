@@ -45,8 +45,23 @@ const RetroRooms = (() => {
         const captain = () => [...seats.values()].filter(online).sort((a, b) => a.order - b.order)[0]?.id || null;
         const trimName = value => (typeof value === 'string' ? value.trim().slice(0, 16) : '') || 'Pilot';
 
+        // `options.holdMs` keeps a quiet seat that long (a locked phone is not a player who left).
         function prune() {
-            if (options.accepting()) for (const [id, seat] of seats) if (!online(seat)) seats.delete(id);
+            if (!options.accepting()) return;
+            for (const [id, seat] of seats) {
+                if (!online(seat) && performance.now() - awaySince(seat) >= (options.holdMs || 0)) seats.delete(id);
+            }
+        }
+        const freeSlot = () => Array.from({ length: limit }, (_, i) => i)
+            .find(i => ![...seats.values()].some(player => player.slot === i));
+
+        // A seat given up while its phone was only asleep: the connection is still open and
+        // the phone still thinks it is in, so the first thing we hear puts it back.
+        function restore(seat) {
+            if (seats.has(seat.id) || seats.size >= limit || [...seats.values()].some(s => s.name === seat.name)) return false;
+            if ([...seats.values()].some(s => s.slot === seat.slot)) seat.slot = freeSlot();
+            seats.set(seat.id, seat);
+            return true;
         }
 
         function publish(view, frameFor) {
@@ -69,6 +84,7 @@ const RetroRooms = (() => {
                 if (seat?.conn === conn) {
                     seat.seen = Date.now();
                     seat.awaySince = null;           // heard from again: no longer away
+                    if (restore(seat)) options.onRoster();
                     if (msg.type === 'hb') return;   // presence-only; not a game input
                     options.onInput(seat.id, msg, seat.id === captain());
                     return;
@@ -110,16 +126,21 @@ const RetroRooms = (() => {
                     byName.awaySince = null;
                     byName.seen = Date.now();
                     seats.set(msg.id, byName);
+                    seat = byName;                   // or this phone would be shown the game and never heard
                     options.onRoster();
                     return;
                 }
                 const reserved = sameDevice;
+                // a held seat never locks a newcomer out: the longest away makes room
+                if (!reserved && options.accepting() && seats.size >= limit) {
+                    const gone = [...seats.values()].filter(s => !online(s)).sort((a, b) => awaySince(a) - awaySince(b))[0];
+                    if (gone) seats.delete(gone.id);
+                }
                 if (!reserved && (!options.accepting() || seats.size >= limit)) {
                     conn.send({ type: 'rejected', reason: options.accepting() ? `All ${limit} seats are taken.` : 'A round is in progress. Join after it ends.' });
                     return;
                 }
-                const slot = reserved?.slot ?? Array.from({ length: limit }, (_, i) => i)
-                    .find(i => ![...seats.values()].some(player => player.slot === i));
+                const slot = reserved?.slot ?? freeSlot();
                 seat = { id: msg.id, name: reserved?.name || trimName(msg.name), logo: reserved?.logo || (msg.logo || ''), slot, order: reserved?.order ?? ++order, conn, awaySince: null, seen: Date.now() };
                 seats.set(seat.id, seat);
                 options.onRoster();
