@@ -42,6 +42,18 @@ test('playersimulation puts a human net on screen with bots', async ({ page }) =
     expect(errors).toEqual([]);
 });
 
+test('on a sideways phone Left and Right flank the picture, all without scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.addInitScript(() => localStorage.setItem('bouncingbabies-intro', 'off'));
+    await page.goto('/bouncingbabies.html?mode=playersimulation&players=4');
+    const left = page.locator('.move[data-delta="-1"]'), right = page.locator('.move[data-delta="1"]');
+    await expect(left).toBeVisible();
+    const [l, f, r] = await Promise.all([left, page.locator('#field'), right].map(x => x.boundingBox()));
+    expect(l.x + l.width).toBeLessThanOrEqual(f.x);
+    expect(r.x).toBeGreaterThanOrEqual(f.x + f.width);
+    for (const box of [l, f, r]) expect(box.y + box.height).toBeLessThanOrEqual(375);
+});
+
 test('Play solo starts a one-net rescue with no captain UI', async ({ page }) => {
     const errors = [];
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));

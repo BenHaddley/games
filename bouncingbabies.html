@@ -95,6 +95,20 @@
         @media (orientation: landscape) and (max-height: 34rem) {
             .controller #game { margin-top: .45rem; }
             .controller .move { min-height: 42dvh; }
+            /* Sideways there is no room under the picture, so while you are catching
+               the two buttons flank it, one under each thumb. */
+            #game:has(#pad:not([hidden])) {
+                grid-template-columns: minmax(5rem, 1fr) minmax(0, min(100vw - 13rem, (100dvh - 9rem) * 1.6)) minmax(5rem, 1fr);
+                align-content: start; gap: .35rem .6rem;
+            }
+            #game:has(#pad:not([hidden])) > * { grid-column: 2; }
+            #game:has(#pad:not([hidden])) > #pad { display: contents; }
+            #game:has(#pad:not([hidden])) #field { width: 100%; }
+            #game:has(#pad:not([hidden])) .move { grid-row: 1 / span 3; min-height: 0; }
+            #game:has(#pad:not([hidden])) .move[data-delta="-1"] { grid-column: 1; }
+            #game:has(#pad:not([hidden])) .move[data-delta="1"] { grid-column: 3; }
+            #game:has(#pad:not([hidden])) #keys { display: none; }
+            #game:has(#pad:not([hidden])) #scoreline { font-size: clamp(.7rem, 1.9vw, 1rem); }
         }
     </style>
     <link rel="stylesheet" href="bouncingbabies.css?v=1">
