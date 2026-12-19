@@ -335,15 +335,18 @@ function makeDevice(world, hub, name, opts = {}) {
             if (dev.afterFrame) dev.afterFrame();
         });
     }
+    // A big screen only draws on its own playfield after a round, to replay highlights:
+    // those are history, so nothing in them is scored.
+    const replay = ctx => (dev.role === 'tv' || dev.role === 'viewer') && ctx === dev.elements.get('field')?._ctx;
     dev.onFrameStart = ctx => { ctx.board = dev.frameBoards++; dev.curCtx = ctx; };
     dev.onLane = (ctx, lane) => {
-        if (lane < 0 || ctx.lane === lane) return;
+        if (lane < 0 || ctx.lane === lane || replay(ctx)) return;
         ctx.lane = lane;
         dev.lanes.push({ w: world.now, board: ctx.board, lane });
         if (dev.screen) dev.screen.lane = lane;
     };
     dev.onText = (ctx, text) => {
-        if (!/^(MISS|SAVED|WAVE|RESCUE)/.test(text)) return;
+        if (!/^(MISS|SAVED|WAVE|RESCUE)/.test(text) || replay(ctx)) return;
         const key = ctx.id + '|' + text.split(' ')[0];
         if (!text.startsWith('MISS')) {          // a splat is logged every frame it is drawn
             if (dev.lastText.get(key) === text) return;
@@ -382,6 +385,7 @@ function makeDevice(world, hub, name, opts = {}) {
             BB.pointFor = function (baby, t) {
                 const p = pointFor.call(this, baby, t);
                 const ctx = dev.curCtx;
+                if (ctx && replay(ctx)) return p;
                 if (!ctx) return p;                  // not a draw: the mirror measuring a correction, say
                 // keep the point itself: draw() nudges it after we return, and what counts is where it ended up on screen
                 dev.samples.push({ w: world.now, board: ctx ? ctx.board : 0, ctx: ctx ? ctx.id : 0, born: baby.born, leg: baby.leg, pt: p, get x() { return this.pt.x; }, get y() { return this.pt.y; }, gt: t, due: baby.start + baby.legMs[baby.leg] - t });

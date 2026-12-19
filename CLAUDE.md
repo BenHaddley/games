@@ -580,6 +580,12 @@ list.
 - **Lip sync** follows `BBSound.speech` (mouth shapes planned from the words, restarted at each
   sentence, paced from how long the voice really takes). Gestures are `cues` on each scene.
 
+A round ends with a send-off on every screen; a big screen first replays highlights
+(`bouncingbabies-reel.js`, pure, unit-tested), because its players were watching their phones.
+`sim/bouncingbabies-net.js` ignores what a big screen draws on its own playfield, which is only
+ever a replay. A quiet phone keeps its seat (`holdMs` in `retro-rooms.js`,
+`unit/retro-rooms.test.js`).
+
 ## Plump Trek specifics
 
 `plumptrek.html` is the only board game: a generated path of nodes with explicit links

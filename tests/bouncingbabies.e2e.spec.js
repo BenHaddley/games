@@ -153,7 +153,7 @@ const lag = ms => `(() => {
 })();`;
 
 test('over a slow link the phone\'s net answers at once, and the big screens replay it', async ({ browser }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(360_000);
     const errors = [];
     const watch = (name, page) => {
         page.on('pageerror', e => errors.push(name + ' pageerror: ' + e.message));
@@ -203,6 +203,13 @@ test('over a slow link the phone\'s net answers at once, and the big screens rep
     for (const screen of [tv, laptop]) {
         await expect.poll(() => screen.evaluate(() => [...window.bbReplays().values()].map(r => r.world?.lane)), { timeout: 20_000 }).toEqual([2]);
     }
+
+    // Nobody touches the net again, so the rescue is soon lost. The big screens have
+    // watched it happen, and show the highlights before the scores.
+    await expect(tv.locator('#field')).toBeVisible({ timeout: 150_000 });
+    await expect(tv.locator('#results')).toBeHidden();
+    for (const screen of [laptop, tv, phone]) await expect(screen.locator('#results')).toBeVisible({ timeout: 40_000 });
+    await expect(phone.locator('#again')).toBeEnabled({ timeout: 30_000 });
     expect(errors, 'no console or page errors on any device').toEqual([]);
     await tvCtx.close();
     await phoneCtx.close();

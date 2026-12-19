@@ -46,8 +46,11 @@
     let replayRound = -1;      // spectator: the round its replays belong to
     const FINALE_MS = 5000;    // the wave-5 send-off, before the results card
     const AGAIN_GUARD_MS = 2000; // thumbs are still tapping: "Play again" waits this long
+    const REEL_LEAD_MS = 1200; // title card, while the replays catch up with the finish
     const DEMO_SECONDS = 5;    // how long the looping demo holds its results
-    let finale = null;         // { from, title, sub } while the send-off plays
+    let finale = null;         // { from, reelMs, ... } while highlights and send-off play
+    let reel = null;           // a big screen's record of the round's best moments
+    let reelRound = null;
     let againAt = 0;           // performance.now() before which a restart is ignored
     let finaleTimer = 0, againTimer = 0;
     let firstWinAt = 0;        // host: when the first 'cleared wave 5' came in
@@ -234,27 +237,83 @@
         return row.status === 'forfeit' ? count + ' · Disconnected' : count;
     }
 
-    // A round has just ended. If somebody cleared wave 5 this screen plays the send-off
-    // first - purely its own affair: nothing is sent, and the results are already in.
+    const bigScreen = () => room.mode === 'tv' || room.mode === 'viewer' || tvSim;
+    // how long the highlights run, for a round won by `winner` (0: nothing to show)
+    function reelLength(winner) {
+        const clips = reel ? reel.count(winner) : 0;
+        return clips ? REEL_LEAD_MS + clips * BBReel.CLIP * 1000 : 0;
+    }
+    const celebrate = () => {
+        if (typeof startConfetti === 'function') startConfetti(2600, ['#55f5ff', '#ff55ef', '#ffe45c', '#7dff9a', '#ffffff']);
+    };
+
+    // A round has just ended. A big screen shows the highlights first - its players were
+    // watching their phones - then, if somebody cleared wave 5, every screen plays the
+    // send-off. Each screen runs its own; the results are already in.
     function beginEnding(state) {
         const winners = (state.rows || []).filter(row => row.status === 'won');
         const mine = solo ? 'solo' : room.mode === 'host' ? room.selfId : state.self;
         clearTimeout(finaleTimer);
         clearTimeout(againTimer);
         finale = null;
-        const wait = winners.length ? FINALE_MS : 0;
-        againAt = performance.now() + wait + AGAIN_GUARD_MS;
-        againTimer = setTimeout(() => { $('again').disabled = false; }, wait + AGAIN_GUARD_MS);
-        if (!winners.length) return;
         const own = winners.find(row => row.id === mine);
         const winner = own || winners[0];
+        const reelMs = bigScreen() ? reelLength(winners[0]?.id) : 0;
+        const wait = reelMs + (winner ? FINALE_MS : 0);
+        // a captain's phone leaves the TV to finish its highlights
+        const hold = Math.max(wait, (state.reelMs || 0) + (winner ? FINALE_MS : 0)) + AGAIN_GUARD_MS;
+        againAt = performance.now() + hold;
+        againTimer = setTimeout(() => { $('again').disabled = false; }, hold);
+        if (!wait) return;
         finale = {
-            from: performance.now(),
-            title: solo || own || winners.length > 1 ? 'EVERYONE SAVED!' : winner.name.toUpperCase() + ' SAVED EVERYONE!',
-            sub: winner.saved + ' BABIES RESCUED'
+            from: performance.now(), reelMs, clips: null, clip: -1, heard: 0, sentOff: false,
+            winnerId: winners[0]?.id || null,
+            names: new Map((state.rows || []).map(row => [row.id, row.name.toUpperCase()])),
+            title: winner && (solo || own || winners.length > 1 ? 'EVERYONE SAVED!' : winner.name.toUpperCase() + ' SAVED EVERYONE!'),
+            sub: winner && (!bigScreen() && state.reelMs ? 'NOW LOOK AT THE TV!' : winner.saved + ' BABIES RESCUED')
         };
-        finaleTimer = setTimeout(() => { finale = null; show(view); }, FINALE_MS);
-        beep('sendoff');
+        finaleTimer = setTimeout(() => { finale = null; show(view); }, wait);
+    }
+
+    // One frame of whatever the ending is up to.
+    function drawEnding(now) {
+        const t = now - finale.from;
+        if (t < finale.reelMs) {
+            if (t < REEL_LEAD_MS) {
+                // let each replay reach the end of its rescue before cutting the clips
+                for (const pilot of entries) reel.note(pilot.id, replayed(pilot, new Set()));
+                BBArt.card(localCtx, 'HERE ARE THE HIGHLIGHTS', 'THAT WAS THE RESCUE');
+                return;
+            }
+            if (!finale.clips) {
+                const champion = entries.find(p => p.id === finale.winnerId);
+                if (champion) reel.note(champion.id, champion.game);
+                finale.clips = reel.clips(finale.winnerId);
+            }
+            const index = Math.min(finale.clips.length - 1, Math.floor((t - REEL_LEAD_MS) / (BBReel.CLIP * 1000)));
+            const clip = finale.clips[index];
+            if (!clip) return;
+            if (index !== finale.clip) {
+                finale.clip = index;
+                finale.heard = 0;
+                BBArt.forget(localCtx);
+                beep('count');
+            }
+            const game = BBReel.frameAt(clip, (t - REEL_LEAD_MS) / 1000 - index * BBReel.CLIP);
+            for (const effect of game.effects) {
+                if (effect.at > finale.heard) { finale.heard = effect.at; BBSound.play(effect.kind, { lane: effect.lane }); }
+            }
+            BBArt.draw(localCtx, game);
+            BBArt.banner(localCtx, BBReel.TITLES[clip.kind](finale.names.get(clip.id) || ''));
+            return;
+        }
+        if (!finale.title) return;
+        if (!finale.sentOff) {
+            finale.sentOff = true;
+            beep('sendoff');
+            if (finale.reelMs) celebrate();
+        }
+        BBArt.finale(localCtx, (t - finale.reelMs) / 1000, finale);
     }
 
     // The demo loops: count down on the results card, then fly again.
@@ -281,6 +340,7 @@
         const speaking = solo || room.mode === 'host' || (remote && state.self === state.captain);
         const catching = playing && self?.status === 'playing';
         const lead = state.roster?.find(p => p.id === state.captain);
+        if (state.round !== reelRound) { reelRound = state.round; reel = BBReel.create(); }
         if (over && before !== 'results') beginEnding(state);
         else if (!over && finale) { clearTimeout(finaleTimer); finale = null; }
         const sendingOff = over && finale !== null;
@@ -322,9 +382,10 @@
             || (lobby && (hostplay || (remote && captain))));
         $('intro-skip').hidden = !intro || (state.intro || 0) >= BBIntro.SCENES.length - 1;
         $('intro-always').checked = alwaysSkip;
-        if (over && before !== 'results' && typeof startConfetti === 'function') {
+        // (confetti waits for the send-off where highlights come first)
+        if (over && before !== 'results' && !finale?.reelMs) {
             const happy = solo ? self?.status === 'won' : state.rows.length && state.rows[0].status !== 'forfeit';
-            if (happy) startConfetti(2600, ['#55f5ff', '#ff55ef', '#ffe45c', '#7dff9a', '#ffffff']);
+            if (happy) celebrate();
         }
         if (lobby) {
             $('join-info').hidden = room.mode === 'viewer';
@@ -425,7 +486,8 @@
             || (a.status === 'won' && b.status === 'won' ? a.time - b.time
                 : b.saved - a.saved || b.wave - a.wave || b.time - a.time));
         // `sims` is where a late spectator starts each pilot's replay from.
-        const state = { phase, intro: introScene, roster, rows, top, captain: room.captain(), comment, commentSeq, round,
+        const reelMs = phase === 'results' && room.mode === 'tv' ? reelLength(rows.find(r => r.status === 'won')?.id) : 0;
+        const state = { phase, intro: introScene, roster, rows, top, reelMs, captain: room.captain(), comment, commentSeq, round,
             raceSeed,
             sims: entries.map(p => ({ id: p.id, slot: p.slot, name: p.name, logo: p.logo || '', forfeit: p.forfeit, ack: p.ack || 0,
                 owned: p.owned || 'local', en: p.en || 0,
@@ -1186,6 +1248,7 @@
             const shown = room.mode === 'tv' || room.mode === 'viewer'
                 ? entries.map(p => p.owned === 'local' ? p : { ...p, game: replayed(p, sounds) })
                 : entries;
+            if (bigScreen()) for (const pilot of shown) reel?.note(pilot.id, pilot.game);
             if (roundOver && isRoomHost && !wonPlayed) sounds.add('win');
             if (room.mode === 'phone' && someoneWon && !wonPlayed) { sounds.add('win'); wonPlayed = true; }
             if (isRoomHost) wonPlayed = roundOver;
@@ -1196,7 +1259,9 @@
                 changed = true;
                 if (tvSim) {
                     text('demo-next', '');
-                    setTimeout(() => demoAgain(DEMO_SECONDS), someoneWon ? FINALE_MS : 0);   // after the send-off
+                    const winner = entries.find(p => p.game.phase === 'won')?.id;
+                    // after the highlights and the send-off
+                    setTimeout(() => demoAgain(DEMO_SECONDS), reelLength(winner) + (someoneWon ? FINALE_MS : 0));
                 }
             }
             if (isRoomHost) {
@@ -1226,7 +1291,7 @@
                 BBIntro.render(localCtx, view.intro || 0, { sounds: briefing !== null });
             }
         }
-        if (finale) BBArt.finale(localCtx, (performance.now() - finale.from) / 1000, finale);
+        if (finale) drawEnding(performance.now());
         requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

@@ -675,6 +675,22 @@ const BBArt = (() => {
         caption(ctx, sub, WIDTH / 2, top + 36, '#ffe45c', 8);
     }
 
+    // The highlights: a headline over a replayed frame, or over the night sky on its own.
+    function banner(ctx, title, tag = 'HIGHLIGHTS') {
+        rect(ctx, 30, 19, 260, 28, '#12091f', .85);
+        for (let i = 32; i < 286; i += 12) rect(ctx, i, 47, 6, 2, '#ffe45c');
+        caption(ctx, tag, WIDTH / 2, 27, '#ffe45c', 6);
+        caption(ctx, title, WIDTH / 2, 42, LANE_COLOR, Math.min(14, Math.floor(250 / (title.length * .62))));
+    }
+    function card(ctx, title, tag) {
+        prepare(ctx);
+        ctx.drawImage(backdrop(SKIES.length - 1), 0, 0, WIDTH, HEIGHT + 1);
+        ctx.drawImage(tower(), 0, 0, 32, HEIGHT + 1);
+        banner(ctx, title, tag);
+    }
+    // a new clip starts clean: no trails or stars left over from the last one
+    const forget = ctx => { views.delete(ctx); };
+
     // The title-screen demo: a perfect little rescue that plays itself while the menu shows.
     function attract(canvas) {
         if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return;
@@ -707,5 +723,5 @@ const BBArt = (() => {
         }
     };
 
-    return { draw, finale, attract, kit };
+    return { draw, finale, banner, card, forget, attract, kit };
 })();

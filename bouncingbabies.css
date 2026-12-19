@@ -30,6 +30,7 @@ button:active { transform: translateY(2px); }
 .primary { box-shadow: 0 4px 0 #2b8f98, 0 6px 14px rgba(85, 245, 255, .25); }
 .primary:active { box-shadow: 0 1px 0 #2b8f98; }
 header button[aria-pressed="false"] { opacity: .55; }
+#again:disabled { opacity: .4; cursor: default; }
 
 #marquee {
     display: block; margin: .8rem auto 0; width: min(100%, 34dvh * 1.6); aspect-ratio: 320 / 200;
