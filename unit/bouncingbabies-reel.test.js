@@ -53,3 +53,55 @@ test('a round with nothing to show has no reel', () => {
     assert.equal(reel.count(null), 0);
     assert.deepEqual(reel.clips(null), []);
 });
+
+test('every clip gets a headline and a line, not the same line twice', () => {
+    const clip = (id, kind, chances = 3) => ({ id, kind, frames: [{ time: 0, chances }] });
+    const clips = [clip('a', 'miss'), clip('b', 'miss'), clip('c', 'miss', 1), clip('a', 'finish', 5)];
+    for (let round = 0; round < 6; round++) {
+        const said = BBReel.script(clips, id => ({ a: 'Ann', b: 'Bo', c: 'Cy' })[id], round);
+        assert.deepEqual(said.map(s => s.title), ['ANN DROPS ONE!', 'BO DROPS ONE!', 'CY DROPS ONE!', 'ANN WINS IT!']);
+        assert.equal(new Set(said.map(s => s.line)).size, 4);
+        assert.match(said[2].line, /Cy/);
+        assert.match(said[2].line, /last chance|going home/);
+        assert.match(said[3].line, /Not one dropped/);
+        for (const s of said) assert.ok(s.line.length <= 62, 'short enough to say: ' + s.line);
+    }
+});
+
+const row = (id, saved, status = 'over', time = 40) => ({ id, name: id, saved, status, time });
+const kinds = (rows, mine) => BBReel.finishes(rows, mine).map(s => s.kind);
+
+test('a winner gets the send-off; level scores get a dead heat instead', () => {
+    assert.deepEqual(kinds([row('ann', 30, 'won'), row('bo', 12)]), ['sendoff', 'spoon']);
+    assert.deepEqual(kinds([row('ann', 9), row('bo', 9), row('cy', 4)]), ['deadheat', 'spoon']);
+    assert.deepEqual(kinds([row('ann', 30, 'won', 41), row('bo', 30, 'won', 41)]), ['deadheat']);
+    assert.deepEqual(kinds([row('ann', 9), row('bo', 8)]), ['points', 'spoon'], 'a win on points is marked too');
+    assert.equal(BBReel.champion([row('ann', 30, 'won', 41), row('bo', 30, 'won', 41)]), null);
+    assert.equal(BBReel.champion([row('ann', 30, 'won'), row('bo', 12)]), 'ann');
+});
+
+test('saving nobody gets its own finish, after the winner\u2019s', () => {
+    assert.deepEqual(kinds([row('ann', 30, 'won'), row('bo', 0)]), ['sendoff', 'nobody']);
+    assert.deepEqual(kinds([row('ann', 0), row('bo', 0)]), ['nobody'], 'two noughts are not a dead heat to cheer');
+    assert.deepEqual(kinds([row('solo', 0)], 'solo'), ['nobody']);
+    assert.equal(BBReel.finishes([row('solo', 0)], 'solo')[0].title, 'YOU SAVED NOBODY!');
+    assert.equal(BBReel.finishes([row('ann', 0), row('bo', 0)])[0].title, 'ANN & BO SAVED NOBODY!');
+    assert.deepEqual(kinds([row('solo', 7)], 'solo'), ['lost'], 'a lone loser is consoled');
+});
+
+test('a disconnected player neither ties nor saves nobody', () => {
+    assert.deepEqual(kinds([row('ann', 30, 'won'), row('bo', 0, 'forfeit')]), ['sendoff']);
+});
+
+test('the wooden spoon goes to whoever is last, and to nobody if all are level', () => {
+    const ids = rows => BBReel.lasts(rows).map(r => r.id);
+    assert.deepEqual(ids([row('ann', 30, 'won'), row('bo', 12), row('cy', 5)]), ['cy']);
+    assert.deepEqual(ids([row('ann', 30, 'won'), row('bo', 5), row('cy', 5)]), ['bo', 'cy']);
+    assert.deepEqual(ids([row('ann', 9), row('bo', 9)]), []);
+    assert.deepEqual(ids([row('ann', 0), row('bo', 0)]), ['ann', 'bo'], 'nothing each: a spoon each');
+    assert.deepEqual(ids([row('ann', 9)]), [], 'you cannot come last alone');
+    assert.deepEqual(ids([row('ann', 9), row('bo', 3), row('cy', 0, 'forfeit')]), ['bo'], 'a disconnection is not a placing');
+    const scenes = BBReel.finishes([row('ann', 30, 'won'), row('bo', 0)], 'bo');
+    assert.deepEqual(scenes.map(s => [s.kind, Boolean(s.spoon)]), [['sendoff', false], ['nobody', true]], 'one scene, not two');
+    assert.equal(BBReel.finishes([row('ann', 9), row('bo', 3)], 'bo')[1].sub, 'IT IS ALL YOURS');
+});

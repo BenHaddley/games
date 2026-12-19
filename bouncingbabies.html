@@ -110,22 +110,23 @@
             #game:has(#pad:not([hidden])) #scoreline { font-size: clamp(.7rem, 1.9vw, 1rem); }
         }
     </style>
-    <link rel="stylesheet" href="bouncingbabies.css?v=2">
+    <link rel="stylesheet" href="bouncingbabies.css?v=4">
     <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script async id="qr-library" src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-    <script defer src="common.js?v=20261214-de07ffa"></script>
-    <script defer src="p2p.js?v=20261214-de07ffa"></script>
-    <script defer src="audio.js?v=20261214-de07ffa"></script>
-    <script defer src="fx.js?v=20261214-de07ffa"></script>
-    <script defer src="retro-rooms.js?v=9"></script>
-    <script defer src="bouncingbabies-play.js?v=16"></script>
-    <script defer src="bouncingbabies-art.js?v=3"></script>
+    <script defer src="common.js?v=20261220-e1f3327"></script>
+    <script defer src="p2p.js?v=20261220-e1f3327"></script>
+    <script defer src="audio.js?v=20261220-e1f3327"></script>
+    <script defer src="fx.js?v=20261220-e1f3327"></script>
+    <script defer src="retro-rooms.js?v=10"></script>
+    <script defer src="bouncingbabies-play.js?v=19"></script>
+    <script defer src="bouncingbabies-art.js?v=7"></script>
     <script defer src="bouncingbabies-sound.js?v=2"></script>
     <script defer src="bouncingbabies-chief.js?v=1"></script>
     <script defer src="bouncingbabies-intro.js?v=2"></script>
     <script defer src="bouncingbabies-mirror.js?v=3"></script>
-    <script defer src="bouncingbabies-reel.js?v=1"></script>
-    <script defer src="bouncingbabies.js?v=44"></script>
+    <script defer src="bouncingbabies-reel.js?v=5"></script>
+    <script defer src="bouncingbabies-jokes.js?v=1"></script>
+    <script defer src="bouncingbabies.js?v=51"></script>
 </head>
 <body>
     <main>
@@ -147,7 +148,7 @@
              home menu) while it connects, and keeps retrying if the room isn't reachable yet. -->
         <section id="watching" class="card" hidden>
             <h2>📺 Big screen</h2>
-            <p id="watch-status" class="help" role="status" aria-live="polite">Connecting to scoreboard…</p>
+            <p id="watch-status" class="help" role="status" aria-live="polite">Connecting to the room…</p>
             <div class="actions">
                 <button type="button" id="watch-retry" class="primary" hidden>Try again now</button>
                 <button type="button" id="watch-cancel" hidden>Use the menu instead</button>
@@ -162,7 +163,7 @@
             <!-- Host invite: join Copy/Share + optional scoreboard copy. Buttons, not bare <a>. -->
             <div id="invite-wrap" hidden></div>
             <p id="watch-link-wrap" class="help" hidden>
-                <button type="button" id="watch-link-btn" class="primary" style="width:100%">📺 Copy scoreboard link for a TV</button>
+                <button type="button" id="watch-link-btn" style="width:100%">📺 Copy a watch-only link for another screen</button>
             </p>
             <p id="roster" class="help arcade-roster"></p>
             <p id="lobby-hint" class="help">Scan to join. Up to four players race on their own phones — the fastest to clear wave 5 wins.</p>
@@ -198,8 +199,14 @@
             <h2>Rescue over</h2>
             <p id="result-score"></p>
             <ol id="standings" class="arcade-scores" hidden></ol>
+            <p id="result-quip"></p>
+            <ul id="awards"></ul>
             <p id="result-hint" class="help" hidden>Start another rescue from your phone.</p>
             <p id="demo-next" class="help" role="status" hidden></p>
+            <div id="results-join" hidden>
+                <div id="results-qr" hidden></div>
+                <p>Join the next rescue<br>Room code <strong id="results-code"></strong></p>
+            </div>
             <div class="actions"><button type="button" id="again" class="primary">Play again</button></div>
         </section>
     </main>

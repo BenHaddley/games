@@ -102,7 +102,7 @@ test('the fourth THIS-DEVICE role promotes the solo card and inerts the captain 
     await expect(page.locator('#home-cards .card.inert').filter({ hasText: 'Host & play on this phone' })).toHaveCount(1);
     // And the standard choices are all still present.
     await expect(page.getByRole('button', { name: /Host the party on this TV/ })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: /Open Scoreboard/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Watch this room/ })).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Join with your phone/ })).toHaveCount(1);
     await expect(page.locator('input[placeholder="4-letter code"]')).toHaveCount(2);
 });
@@ -121,6 +121,7 @@ test('the scoreboard link opens a hosted room straight onto the big screen', asy
     // scoreboard frame is unhidden but empty until the round starts, so its
     // visibility is checked on the attribute, not the bounding box.
     await expect(board.locator('#lobby')).toBeVisible({ timeout: 30_000 });
+    await expect(board.locator('#qr svg')).toBeVisible();   // a watching screen can invite players
     await expect(board.locator('#boards')).not.toHaveAttribute('hidden', /.*/);
     expect(await board.evaluate(() => document.body.classList.contains('tv'))).toBe(true);
 });
@@ -210,6 +211,8 @@ test('over a slow link the phone\'s net answers at once, and the big screens rep
     await expect(tv.locator('#results')).toBeHidden();
     for (const screen of [laptop, tv, phone]) await expect(screen.locator('#results')).toBeVisible({ timeout: 40_000 });
     await expect(phone.locator('#again')).toBeEnabled({ timeout: 30_000 });
+    for (const screen of [tv, laptop]) await expect(screen.locator('#results-qr svg')).toBeVisible();
+    await expect(tv.locator('#results-code')).toHaveText(code);
     expect(errors, 'no console or page errors on any device').toEqual([]);
     await tvCtx.close();
     await phoneCtx.close();
@@ -357,4 +360,17 @@ test('a phone that dozed off before the restart is back in the race when it wake
     await expect(bo.locator('#pad')).toBeVisible({ timeout: 30_000 });
     await expect(tv.locator('#boards')).toContainText('Bo', { timeout: 30_000 });
     for (const page of [tv, ann, bo]) await page.context().close();
+});
+
+test('a phone that hosts shows one invite and one roster, not two', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto('/bouncingbabies.html');
+    await page.locator('.role-seg button').filter({ hasText: /Host here/ }).click();
+    await page.locator('#pilot').fill('Dad');
+    await page.locator('#host-play-btn').click();
+    await expect(page.locator('#start')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: /Copy link/ })).toHaveCount(1);
+    await expect(page.locator('#roster')).toContainText('Dad');
+    await expect(page.locator('#brief-roster')).toBeHidden();
+    await page.screenshot({ path: 'screenshots/bouncingbabies-host-lobby.png', fullPage: true });
 });

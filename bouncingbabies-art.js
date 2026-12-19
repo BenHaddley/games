@@ -663,7 +663,12 @@ const BBArt = (() => {
             if (!still && Math.floor(t * 1.5 + i) % 4 === 0) caption(ctx, i % 2 ? 'YAY!' : 'HOORAY!', cx, 160 - jump, '#ffe45c', 7);
         });
 
-        const drop = still ? 1 : Math.min(1, t / .35);
+        headline(ctx, t, title, sub, LANE_COLOR);
+    }
+
+    // the big words that drop in over a finish
+    function headline(ctx, t, title, sub, color) {
+        const drop = calm() ? 1 : Math.min(1, t / .35);
         const top = -50 + 78 * drop;
         rect(ctx, 14, top, 292, 42, '#12091f', .86);
         for (let i = 16; i < 300; i += 12) {
@@ -671,16 +676,174 @@ const BBArt = (() => {
             rect(ctx, i + 4, top + 42, 6, 2, '#ffe45c');
         }
         // monospace runs about .6 of its size per letter: shrink a long name to fit
-        caption(ctx, title, WIDTH / 2, top + 23, LANE_COLOR, Math.min(20, Math.floor(280 / (title.length * .62))));
-        caption(ctx, sub, WIDTH / 2, top + 36, '#ffe45c', 8);
+        caption(ctx, title, WIDTH / 2, top + 23, color, Math.min(20, Math.floor(280 / (title.length * .62))));
+        caption(ctx, sub, WIDTH / 2, top + 36, '#ffe45c', Math.min(8, 280 / (sub.length * .62)));
+    }
+
+    // Level scores: a crew and a baby each, bouncing exactly together.
+    function deadheat(ctx, t, { title, sub, players }) {
+        prepare(ctx);
+        const still = calm();
+        ctx.drawImage(backdrop(SKIES.length - 1), 0, 0, WIDTH, HEIGHT + 1);
+        const shown = players.slice(0, 4), wide = WIDTH / shown.length;
+        const beat = still ? .5 : Math.abs(Math.sin(t * 4.5));
+        const man = sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), false);
+        const twin = sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), true);
+        shown.forEach((player, i) => {
+            const cx = wide * (i + .5);
+            for (let x = -12; x <= 12; x++) rect(ctx, cx + x, 176 + (1 - beat) * 4 * (1 - (x / 12) ** 2), 1, 2,
+                Math.floor((x + 12) / 4) % 2 ? '#ffffff' : '#ff3b4f');
+            stamp(ctx, man, cx - 29, 171);
+            stamp(ctx, twin, cx + 11, 171);
+            kit.baby(ctx, cx - 7, 160 - beat * 72, still ? 0 : Math.floor(t * 6), ONESIES[i]);
+            const tag = player.name + ' ' + player.saved;
+            caption(ctx, tag, cx, 198, WHITE, Math.min(8, (wide - 6) / (tag.length * .62)));
+            if (i) caption(ctx, '=', wide * i, 150, LANE_COLOR, 16);
+        });
+        headline(ctx, t, title, sub, LANE_COLOR);
+    }
+
+    // a big wooden spoon, bowl uppermost, standing on (cx, foot)
+    function woodenSpoon(ctx, cx, foot, tall) {
+        const bowl = tall * .24, top = foot - tall;
+        const disc = (rx, ry, color, dx = 0, dy = 0) => {
+            for (let y = -ry; y <= ry; y++) {
+                const half = Math.round(rx * Math.sqrt(1 - (y / ry) ** 2));
+                rect(ctx, cx + dx - half, top + bowl + dy + y, half * 2 + 1, 1, color);
+            }
+        };
+        rect(ctx, cx - 5, top + bowl, 11, tall - bowl, '#140d1f');
+        rect(ctx, cx - 4, top + bowl, 9, tall - bowl - 1, '#b5773c');
+        rect(ctx, cx - 3, top + bowl, 2, tall - bowl - 3, '#e0a866');
+        disc(Math.round(bowl * .72) + 1, Math.round(bowl) + 1, '#140d1f');
+        disc(Math.round(bowl * .72), Math.round(bowl), '#b5773c');
+        disc(Math.round(bowl * .5), Math.round(bowl * .74), '#8f5a2b');
+        disc(Math.round(bowl * .12), Math.round(bowl * .4), '#e0a866', -bowl * .34, -bowl * .1);
+    }
+    function spoon(ctx, t, { title, sub }) {
+        prepare(ctx);
+        const still = calm();
+        ctx.drawImage(backdrop(SKIES.length - 1), 0, 0, WIDTH, HEIGHT + 1);
+        const up = still ? 1 : Math.min(1, t / .6);
+        const bob = still ? 0 : Math.sin(t * 3) * 3;
+        woodenSpoon(ctx, WIDTH / 2, FLOOR + 90 * (1 - up) + bob, 94);
+        // a rosette, and two of the crew doing the honours
+        blob(ctx, WIDTH / 2, 158 + bob, 9, '#ff3b4f', up);
+        blob(ctx, WIDTH / 2, 158 + bob, 4, '#ffe45c', up);
+        stamp(ctx, sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), false), 100, 170, 1.5);
+        stamp(ctx, sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), true), 198, 170, 1.5);
+        if (!still) for (let i = 0; i < 8; i++) {
+            const age = (t * .8 + i / 8) % 1;
+            rect(ctx, WIDTH / 2 - 44 + noise(i * 13) * 88, 90 + noise(i * 29) * 80 - age * 14, 2, 2, '#ffe45c', 1 - age);
+        }
+        headline(ctx, t, title, sub, PINK);
+    }
+
+    // Nobody saved: the crew dozes in the drizzle while the babies see themselves to the ambulance.
+    // `dry` is the gentler version for somebody who did save a few: a nap, but no rain cloud
+    function nobody(ctx, t, { title, sub, spoon: awarded, dry }) {
+        prepare(ctx);
+        const still = calm();
+        ctx.drawImage(backdrop(2), 0, 0, WIDTH, HEIGHT + 1);
+        ctx.drawImage(tower(), 0, 0, 32, HEIGHT + 1);
+        smoke(ctx, t, 0);
+        ctx.drawImage(ambulanceBody(), 276, 152, 46, 40);
+        for (const x of [78, 126]) {
+            stamp(ctx, sprite('man-stand', FIREMAN_TOP.concat(LEGS.stand), x > 100), x, 172);
+            for (let i = 0; i < 3; i++) {
+                const age = still ? i / 3 : (t * .7 + i / 3) % 1;
+                caption(ctx, 'z', x + 14 + age * 14, 168 - age * 34, WHITE, 7 + age * 6);
+            }
+            if (dry) continue;
+            for (const d of [-9, 2, 11]) blob(ctx, x + 8 + d, 108 + (d === 2 ? -4 : 0), 9, '#6a6488', .95);
+            if (!still) for (let i = 0; i < 9; i++) {
+                const fall = (t * 1.6 + noise(i + x)) % 1;
+                rect(ctx, x - 8 + noise(i * 7 + x) * 34, 116 + fall * 52, 1, 4, '#8fd8ff', .8);
+            }
+        }
+        for (let i = 0; i < 3; i++) {
+            const x = 140 + i * 34 + (still ? 0 : Math.min(150, t * 30));
+            if (x < 270) kit.baby(ctx, x, 178 + (still ? 0 : Math.floor(t * 8 + i) % 2 * 2), 0, ONESIES[i]);
+        }
+        if (awarded) woodenSpoon(ctx, 236, FLOOR + (still ? 0 : Math.max(0, 1 - t) * 90), 74);
+        headline(ctx, t, title, sub, PINK);
+    }
+
+    // the commentator's words under a finish's headline, on two lines if they are long
+    function quip(ctx, line) {
+        const words = line.split(' ');
+        let rows = [line];
+        if (line.length > 40) {
+            let cut = 1;
+            while (cut < words.length - 1 && words.slice(0, cut).join(' ').length < line.length / 2) cut++;
+            rows = [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
+        }
+        rect(ctx, 14, 74, 292, rows.length * 11 + 5, '#12091f', .86);
+        rows.forEach((row, i) => caption(ctx, row, WIDTH / 2, 84 + i * 11, WHITE, Math.min(9, 282 / (row.length * .62))));
+    }
+
+    // Things that wander through a finish.
+    const GAGS = {
+        // one got out: it waddles after the ambulance
+        stowaway(ctx, t) {
+            const x = 40 + Math.max(0, t - 1.6) * 62;
+            kit.baby(ctx, x, 176 + Math.floor(t * 9) % 2 * 2, 0, ONESIES[3]);
+            if (t > 2.2) caption(ctx, 'WAIT FOR ME!', x + 6, 168, '#ffe45c', 7);
+        },
+        dog(ctx, t) {
+            const x = -20 + t * 68, hop = Math.floor(t * 10) % 2 * 2, y = 180 - hop;
+            rect(ctx, x, y, 18, 7, '#c98a4b'); rect(ctx, x + 15, y - 6, 8, 8, '#c98a4b');
+            rect(ctx, x + 15, y - 9, 3, 4, '#8f5a2b'); rect(ctx, x + 20, y - 3, 1, 2, '#140d1f'); rect(ctx, x - 3, y - 3 - hop, 4, 3, '#c98a4b');
+            for (const leg of [1, 6, 11, 15]) rect(ctx, x + leg, y + 7, 2, 4 + (leg % 2 === hop / 2 ? 0 : -1), '#8f5a2b');
+            if (Math.floor(t * 3) % 2) caption(ctx, 'WOOF!', x + 24, y - 12, '#ffffff', 7);
+        },
+        // a stork flies over, returning one
+        stork(ctx, t) {
+            const x = 340 - t * 70, y = 108 + Math.sin(t * 5) * 4, flap = Math.floor(t * 8) % 2;
+            rect(ctx, x, y, 22, 7, '#f4f1ff'); rect(ctx, x - 8, y - 4, 10, 4, '#f4f1ff'); rect(ctx, x - 17, y - 3, 10, 2, '#ff8a2a');
+            rect(ctx, x + 6, flap ? y - 9 : y + 6, 11, 9, '#c3ccf5'); rect(ctx, x + 20, y + 6, 1, 8, '#ff8a2a');
+            rect(ctx, x - 17, y - 1, 1, 7, '#c3ccf5'); blob(ctx, x - 17, y + 10, 5, '#55f5ff', 1);
+            caption(ctx, 'RETURNS DEPT.', x + 6, y - 13, '#ffe45c', 6);
+        },
+        pizza(ctx, t) {
+            const x = 340 - t * 82, y = 181;
+            for (const w of [0, 18]) { blob(ctx, x + w, y + 6, 5, '#140d1f', 1); rect(ctx, x + w - 1, y + 5, 2, 2, '#c3ccf5'); }
+            rect(ctx, x, y - 2, 19, 4, '#e8303e'); rect(ctx, x + 12, y - 12, 9, 10, '#ffe45c'); rect(ctx, x + 2, y - 10, 7, 9, '#2b3a86'); rect(ctx, x + 2, y - 16, 7, 6, '#ffcba4');
+            caption(ctx, 'PIZZA FOR PEPPER?', x + 10, y - 20, '#ffffff', 6);
+        },
+        cat(ctx, t) {
+            const x = 262 - Math.min(3, t) * 6, y = 182;
+            rect(ctx, x, y, 12, 9, '#4a4260'); rect(ctx, x - 3, y - 7, 9, 8, '#4a4260'); rect(ctx, x - 3, y - 10, 3, 3, '#4a4260'); rect(ctx, x + 3, y - 10, 3, 3, '#4a4260');
+            rect(ctx, x - 1, y - 4, 1, 1, '#ffe45c'); rect(ctx, x + 3, y - 4, 1, 1, '#ffe45c');
+            rect(ctx, x + 12, y - 4 + Math.sin(t * 4) * 2, 2, 11, '#4a4260');
+            if (t > 1.5) caption(ctx, t > 3.5 ? 'MEH.' : '…', x + 4, y - 14, '#ffffff', 8);
+        },
+        ducks(ctx, t) {
+            for (let i = 0; i < 4; i++) {
+                const x = -10 + t * 40 - i * 16, y = 186 + Math.floor(t * 8 + i) % 2, small = i ? 4 : 6;
+                blob(ctx, x, y, small, '#ffe45c', 1); rect(ctx, x + small - 3, y - small - 2, 4, 4, '#ffe45c'); rect(ctx, x + small + 1, y - small, 3, 1, '#ff8a2a');
+            }
+            if (t > 1 && t < 3) caption(ctx, 'QUACK', -10 + t * 40, 172, '#ffffff', 6);
+        },
+        raspberry(ctx, t) {
+            kit.baby(ctx, 292, 96 + Math.sin(t * 6) * 4, Math.floor(t * 4), ONESIES[1]);
+            if (Math.floor(t * 2) % 2) caption(ctx, 'PBBBT!', 276, 122, '#ff8f9f', 9);
+        }
+    };
+    function gag(ctx, name, t) {
+        if (!calm()) GAGS[name]?.(ctx, t);
     }
 
     // The highlights: a headline over a replayed frame, or over the night sky on its own.
-    function banner(ctx, title, tag = 'HIGHLIGHTS') {
+    function banner(ctx, title, tag = 'HIGHLIGHTS', line = '') {
         rect(ctx, 30, 19, 260, 28, '#12091f', .85);
         for (let i = 32; i < 286; i += 12) rect(ctx, i, 47, 6, 2, '#ffe45c');
         caption(ctx, tag, WIDTH / 2, 27, '#ffe45c', 6);
         caption(ctx, title, WIDTH / 2, 42, LANE_COLOR, Math.min(14, Math.floor(250 / (title.length * .62))));
+        if (!line) return;
+        // the commentator's words, over the pavement like a television caption
+        rect(ctx, 4, 178, 312, 14, '#12091f', .88);
+        caption(ctx, line, WIDTH / 2, 188, WHITE, Math.min(9, 300 / (line.length * .62)));
     }
     function card(ctx, title, tag) {
         prepare(ctx);
@@ -723,5 +886,5 @@ const BBArt = (() => {
         }
     };
 
-    return { draw, finale, banner, card, forget, attract, kit };
+    return { draw, finale, deadheat, nobody, spoon, quip, gag, banner, card, forget, attract, kit };
 })();

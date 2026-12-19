@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thud or Through</title>
+    <style>
+        :root {
+            color-scheme: dark; font-family: 'IBM Plex Mono', ui-monospace, monospace;
+            --bg: #140f26; --card: #221a3d; --edge: #5d4a80; --text: #faf5ff;
+            --muted: #c9bce0; --cyan: #7fe9f1; --pink: #ff8bf1;
+        }
+        body.day { color-scheme: light; --bg: #f6f1fb; --card: #fffaff; --edge: #8c7496; --text: #261430; --muted: #564662; --pink: #a13291; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text); }
+        main { width: min(100%, 67rem); margin: auto; padding: 0 clamp(.75rem, 3vw, 2rem) 1rem; display: grid; gap: .7rem; }
+        header { min-height: 3.55rem; display: flex; gap: .55rem; flex-wrap: wrap; align-items: center; padding-block: .35rem; }
+        header a { color: var(--text); margin-right: auto; font-size: .9rem; }
+        header #game-controls { position: static; flex-direction: row; gap: .35rem; }
+        h1, h2, p { margin: 0; }
+        h1 { font-size: clamp(2.35rem, 8.8vw, 6rem); line-height: .95; letter-spacing: -.06em; text-transform: uppercase; color: #ffb13b; text-shadow: 0 .06em 0 #7a1f45; }
+        h2 { font-size: clamp(1.4rem, 4vw, 2.6rem); }
+        button, input { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--edge); border-radius: .38rem; padding: .5rem .75rem; min-height: 2.7rem; }
+        button { cursor: pointer; font-weight: 800; }
+        button:disabled { opacity: .4; cursor: default; }
+        button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
+        .primary, #invite-wrap .share-room button { background: var(--cyan); border-color: transparent; color: #201730; }
+        label { display: grid; gap: .2rem; color: var(--muted); }
+        input { width: 100%; }
+        .card { display: grid; gap: .85rem; background: var(--card); border: 1px solid var(--edge); padding: clamp(1rem, 4vw, 2.4rem); border-radius: .8rem; }
+        .help { color: var(--muted); line-height: 1.5; }
+        #menu { display: grid; gap: .8rem; }
+        .tv #menu { max-width: 46rem; width: 100%; margin-inline: auto; }
+        #home-cards { display: grid; gap: .85rem; }
+        #home-cards .slbl { font-size: .74rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+        #home-cards .tag { font-size: .72rem; font-weight: 800; color: var(--pink); }
+        #home-cards .card.highlight { outline: 2px solid var(--cyan); outline-offset: -2px; }
+        #home-cards hr { border: 0; border-top: 1px solid var(--edge); width: 100%; }
+        #notice:not(:empty) { margin: .25rem 0; }
+        #join-info { display: flex; gap: clamp(1rem, 5vw, 4rem); align-items: center; justify-content: center; flex-wrap: wrap; }
+        #qr, #results-qr { width: clamp(8rem, 30vmin, 18rem); background: #fff; padding: .5rem; border-radius: .45rem; }
+        #results-qr { width: clamp(7rem, 20vmin, 12rem); }
+        #qr svg, #results-qr svg { display: block; width: 100%; shape-rendering: crispEdges; }
+        #room-code, #results-code { font: 900 clamp(2rem, 8vw, 5rem) monospace; letter-spacing: .1em; color: var(--pink); }
+        #results-code { font-size: clamp(1.6rem, 5vmin, 3rem); }
+        #seats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr)); gap: .6rem; }
+        #seats li { display: grid; justify-items: center; gap: .2rem; border: 3px solid var(--critter); border-radius: .8rem; padding: .4rem; min-width: 0; }
+        #seats li.free { opacity: .4; border-style: dashed; }
+        #seats canvas { width: 100%; max-width: 8rem; height: auto; }
+        #seats strong { overflow-wrap: anywhere; text-align: center; font-size: clamp(.7rem, 2.4vmin, 1.1rem); }
+        #captain-controls, .stepper { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+        #rounds button.on { background: var(--cyan); color: #201730; border-color: transparent; }
+        #game { display: grid; gap: .6rem; }
+        #stage { display: block; margin: 0 auto; width: min(100%, 70dvh * 16 / 9); height: auto; border-radius: .7rem; border: 2px solid var(--edge); box-shadow: 0 .5rem 1.8rem rgba(0, 0, 0, .45); }
+        .tv main { width: 100%; max-width: none; }
+        .tv #stage { width: min(100%, 82dvh * 16 / 9); }
+        #turn { text-align: center; font-weight: 800; font-size: clamp(1rem, 4vw, 1.4rem); }
+        #throws { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)); gap: .6rem; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+        .throw { display: grid; justify-items: center; align-content: center; gap: .2rem; min-height: 9rem; touch-action: manipulation; border: 4px solid var(--critter); border-radius: 1rem; background: color-mix(in srgb, var(--critter) 26%, var(--card)); }
+        .throw canvas { width: 100%; max-width: 6rem; height: auto; pointer-events: none; }
+        .throw:active:not(:disabled) { transform: translateY(3px); background: var(--critter); color: #201730; }
+        #throws.mine .throw { box-shadow: 0 0 1.2rem var(--critter); }
+        #standings, #awards { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+        #standings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; border: 1px solid var(--edge); border-left: .5rem solid var(--critter); border-radius: .4rem; padding: .4rem .7rem; }
+        #awards { color: var(--muted); }
+        #awards:empty { display: none; }
+        #result-score { font-size: clamp(1.05rem, 3vw, 1.6rem); font-weight: 800; }
+        #result-quip { font-style: italic; font-weight: 700; }
+        #results-join { display: flex; gap: 1rem; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center; }
+        #doors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+        .door { display: grid; justify-items: center; align-content: center; gap: .3rem; min-height: 8rem; font-size: 1rem; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5); background: var(--door); border: 4px solid #1a1030; border-radius: .9rem .9rem .3rem .3rem; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+        .door span { font-size: 2.6rem; line-height: 1; }
+        .door:disabled { opacity: .5; }
+        .door.on { outline: 6px solid #fff; outline-offset: -10px; opacity: 1; }
+        #roster { font-weight: 800; line-height: 1.6; }
+        @media (orientation: landscape) and (max-height: 34rem) {
+            #game:has(#doors:not([hidden])) { grid-template-columns: minmax(0, min(100vw - 14rem, (100dvh - 5.5rem) * 16 / 9)) minmax(11rem, 1fr); align-items: stretch; }
+            #game:has(#doors:not([hidden])) #stage { width: 100%; }
+            #game:has(#doors:not([hidden])) #doors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #game:has(#doors:not([hidden])) .door { min-height: 0; font-size: .85rem; }
+            #game:has(#doors:not([hidden])) .door span { font-size: 1.8rem; }
+        }
+    </style>
+    <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script async id="qr-library" src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script defer src="common.js?v=20261220-e1f3327"></script>
+    <script defer src="p2p.js?v=20261220-e1f3327"></script>
+    <script defer src="fx.js?v=20261220-e1f3327"></script>
+    <script defer src="retro-rooms.js?v=10"></script>
+    <script defer src="critter-species.js?v=3"></script>
+    <script defer src="kaboomcritters-play.js?v=2"></script>
+    <script defer src="kaboomcritters-art.js?v=7"></script>
+    <script defer src="kaboomcritters-sound.js?v=2"></script>
+    <script defer src="thudorthrough-play.js?v=2"></script>
+    <script defer src="thudorthrough-art.js?v=4"></script>
+    <script defer src="thudorthrough.js?v=3"></script>
+</head>
+<body>
+    <main>
+        <header>
+            <a href="index.html">← Games</a>
+            <button id="sound" type="button" aria-pressed="true">Sound on</button>
+            <button id="music" type="button" aria-pressed="true">Music on</button>
+            <div id="sound-togs"></div>
+        </header>
+        <p id="notice" role="status"></p>
+        <section id="menu">
+            <h1>Thud or Through</h1>
+            <p class="help">Four doors. Some are paper, some are solid, and there is no telling which. Pick one, charge, and hope.</p>
+            <div id="home-cards"></div>
+        </section>
+        <section id="lobby" class="card" hidden>
+            <h2>Join Thud or Through</h2>
+            <div id="join-info" hidden>
+                <div id="qr" hidden></div>
+                <div><p>Room code</p><strong id="room-code"></strong></div>
+            </div>
+            <div id="invite-wrap"></div>
+            <button type="button" id="watch-link-btn" hidden>📺 Copy a watch-only link for another screen</button>
+            <p id="roster"></p>
+            <div id="captain-controls" hidden>
+                <span class="stepper">🤖 Robots
+                    <button type="button" id="robot-less" aria-label="Fewer robots">−</button>
+                    <strong id="robot-count">0</strong>
+                    <button type="button" id="robot-more" aria-label="More robots">+</button>
+                </span>
+            </div>
+            <p id="lobby-hint" class="help"></p>
+            <button type="button" id="start" class="primary">Start the course</button>
+        </section>
+        <section id="game" hidden>
+            <canvas id="stage" width="960" height="540" aria-label="The wall of doors and the runners"></canvas>
+            <div id="doors" role="group" aria-label="Choose a door" hidden></div>
+        </section>
+        <section id="results" class="card" hidden>
+            <h2>Course over</h2>
+            <p id="result-score"></p>
+            <ol id="standings"></ol>
+            <p id="result-quip"></p>
+            <ul id="awards"></ul>
+            <p id="result-hint" class="help"></p>
+            <div id="results-join" hidden>
+                <div id="results-qr" hidden></div>
+                <p>Join the next course<br>Room code <strong id="results-code"></strong></p>
+            </div>
+            <button type="button" id="again" class="primary">Run it again</button>
+        </section>
+    </main>
+</body>
+</html>

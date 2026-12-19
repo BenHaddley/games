@@ -89,7 +89,7 @@ async function tvWatches(browser, spec, code) {
 const hostPlayers = page => page.evaluate(() =>
     (typeof H !== 'undefined' && H && H.players ? H.players.map(p => p.name) : []));
 
-for (const spec of GAMES.filter(g => !g.noTvJoin)) {
+for (const spec of GAMES.filter(g => !g.noTvJoin && !g.noApp)) {
     test(`${spec.g}: phone hosts, two join by code, a TV watches`, async ({ browser }) => {
         const open = [];
         const host = await hostOnPhone(browser, spec, 'Neil');
@@ -164,7 +164,7 @@ for (const spec of GAMES.filter(g => !g.noTvJoin)) {
 // even joined. The scenario that never gets exercised: people are already PLAYING (phone
 // host-and-play, mid-game), and only THEN does someone bring a TV in, purely as a scoreboard,
 // to a room it did not create. This is that.
-for (const spec of GAMES.filter(g => !g.noTvJoin)) {
+for (const spec of GAMES.filter(g => !g.noTvJoin && !g.noApp)) {
     test(`${spec.g}: a TV attaches to a room that is already mid-gameplay, not just the lobby`, async ({ browser }) => {
         const open = [];
         const host = await hostOnPhone(browser, spec, 'Neil');

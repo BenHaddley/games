@@ -32,7 +32,12 @@ const GAMES = [
     { g: 'lastlaugh', hostPhone: /Host & play on this phone/, openTv: /Open TV screen/, join: /Join with your phone/ },
     { g: 'buzzin', hostPhone: /Host & play on this phone/, openTv: /Open TV screen/, join: /Join with your phone/ },
     { g: 'plumptrek', hostPhone: /Host & play on this phone/, openTv: /Open TV screen/, join: /Join with your phone/ },
-    { g: 'bouncingbabies', hostPhone: /Host & play on this phone/, openTv: /Open Scoreboard/, join: /Join with your phone/ },
+    { g: 'shareorsnatch', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
+    { g: 'splintersprint', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
+    { g: 'thudorthrough', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
+    { g: 'puddlestomp', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
+    { g: 'kaboomcritters', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
+    { g: 'bouncingbabies', noApp: true, hostPhone: /Host & play on this phone/, openTv: /Watch this room/, join: /Join with your phone/ },
     // ticktacktoe hosts head-to-head on a phone and has no 'watch an existing room'
     // screen of this shape, so it sits out the phone-host battery (noTvJoin).
     { g: 'ticktacktoe', noTvJoin: true, hostBtn: '#tv-host-btn', code: () => App.roomCode,

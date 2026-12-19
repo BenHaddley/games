@@ -305,6 +305,7 @@ const RetroRooms = (() => {
         return {
             get mode() { return mode; },
             get code() { return room; },
+            get viewers() { return viewerConns.size; },
             get selfId() { return (mode === 'host' || mode === 'viewer') ? identity : null; },
             host, hostAndPlay, join, roster, captain, publish, toViewers, prune, qr,
             send(msg) { if (link?.open) link.send(msg); }

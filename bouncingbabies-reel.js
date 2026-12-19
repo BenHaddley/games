@@ -98,5 +98,173 @@ const BBReel = (() => {
         finish: name => name + ' WINS IT!'
     };
 
-    return { create, frameAt, TITLES, CLIP: BEFORE + AFTER };
+    // What the commentator says over each clip. Short enough to say while it plays.
+    const LINES = {
+        out: [
+            n => 'Goodnight, ' + n + '. Sleep it off.',
+            n => n + ' has left the building. Sensibly.',
+            n => n + ' is out! The babies are fine. The pride, less so.',
+            n => 'That is five. ' + n + ' is off for a cup of tea.',
+            n => n + ' bows out. Brave. Brief. Very bouncy.'
+        ],
+        miss: [
+            n => 'That one bounced off ' + n + '’s pride.',
+            n => n + ' waved at it as it went past.',
+            n => 'Plop. Sorry, what was ' + n + ' doing?',
+            n => 'Oh, butterfingers! ' + n + ' has dropped one.',
+            n => 'Splat! That baby will be writing to ' + n + '.',
+            n => n + ' was looking the other way!',
+            n => 'Soft landing, stern face. Not your best, ' + n + '.'
+        ],
+        hanging: [                       // a miss that leaves one chance
+            n => n + ' is down to the last chance!',
+            n => 'One more slip and ' + n + ' is going home.'
+        ],
+        lastChance: [
+            n => 'Saved! ' + n + ' can breathe again.',
+            n => 'By a toenail! ' + n + ' survives.',
+            n => 'Last chance, and ' + n + ' gets it!',
+            n => 'Heart in mouth stuff from ' + n + '!',
+            n => n + ' will not go quietly!'
+        ],
+        double: [
+            n => 'A double! ' + n + ' wants that on a T-shirt.',
+            n => 'Two for one at ' + n + '’s net today.',
+            n => 'Two at once! Now ' + n + ' is just showing off.',
+            n => 'Buy one, bounce one free, says ' + n + '.',
+            n => 'Boing boing! Greedy work from ' + n + '.'
+        ],
+        zigzag: [
+            n => n + ' zigged. ' + n + ' zagged. Magnificent.',
+            n => 'Left, right, left! ' + n + ' is dancing out there.',
+            n => n + ' eats zig-zags for breakfast.',
+            n => 'Look at the feet on ' + n + '!'
+        ],
+        flawless: [n => 'Not one dropped! ' + n + ' is frankly ridiculous.'],
+        squeak: [n => n + ' wins it by the skin of a nappy!'],
+        finish: [
+            n => n + ' closes the doors and takes a bow.',
+            n => 'Sirens on! ' + n + ' has done it.',
+            n => n + ' brings them all home!',
+            n => 'Ambulance full! The kettle is on for ' + n + '.',
+            n => 'And that, my friends, is how ' + n + ' does it.'
+        ]
+    };
+    function mood(clip) {
+        const last = clip.frames[clip.frames.length - 1];
+        if (clip.kind === 'miss' && last.chances === 1) return 'hanging';
+        if (clip.kind === 'finish' && last.chances === 5) return 'flawless';
+        if (clip.kind === 'finish' && last.chances === 1) return 'squeak';
+        return clip.kind;
+    }
+    // One { title, line } per clip. `seed` (the round) varies the wording from game to
+    // game; no line is used twice in one reel while there is another to use.
+    function script(clips, nameOf, seed = 0) {
+        const used = new Set();
+        return clips.map((clip, i) => {
+            const name = nameOf(clip.id), bank = mood(clip), lines = LINES[bank];
+            let pick = (seed * 7 + i * 3) % lines.length;
+            for (let tries = 0; tries < lines.length && used.has(bank + pick); tries++) pick = (pick + 1) % lines.length;
+            used.add(bank + pick);
+            return { title: TITLES[clip.kind](name.toUpperCase()), line: lines[pick](name) };
+        });
+    }
+
+    // ── which finishes a round gets ─────────────────────────────────────────
+    // Worked out from the score rows alone, so every screen agrees.
+    const played = rows => rows.filter(row => row.status !== 'forfeit');
+    // Who is first: the fastest to clear wave 5, or else the most saved. More than
+    // one is a dead heat; none means nobody saved anything (or a lone player lost).
+    function leaders(rows) {
+        const live = played(rows);
+        const won = live.filter(row => row.status === 'won');
+        if (won.length) {
+            const best = Math.min(...won.map(row => row.time));
+            return won.filter(row => row.time - best < .001);
+        }
+        const top = Math.max(0, ...live.map(row => row.saved));
+        return top > 0 && live.length > 1 ? live.filter(row => row.saved === top) : [];
+    }
+    // the one player who cleared wave 5 ahead of everybody, if there is one
+    function champion(rows) {
+        const first = leaders(rows);
+        return first.length === 1 && first[0].status === 'won' ? first[0].id : null;
+    }
+    // level on the board: the same score, and if they cleared wave 5 the same time
+    const level = (x, y) => Boolean(x && y) && x.saved === y.saved && (x.status === 'won') === (y.status === 'won')
+        && (x.status !== 'won' || Math.abs(x.time - y.time) < .001);
+    // Who is last, and so takes the wooden spoon. Nobody does if everyone is level.
+    function lasts(rows) {
+        const live = played(rows);
+        if (live.length < 2) return [];
+        const worse = (a, b) => (a.status === 'won') - (b.status === 'won') || a.saved - b.saved || b.time - a.time;
+        const bottom = [...live].sort(worse)[0];
+        const all = live.filter(row => level(row, bottom));
+        // (all on nothing is no tie to celebrate: that is spoons all round)
+        return all.length < live.length || bottom.saved === 0 ? all : [];
+    }
+    const listed = list => list.length === 2 ? list[0].name + ' & ' + list[1].name : list.length + ' PLAYERS';
+    // The scenes to play, in order. `mine` is this screen's own player, if it has one.
+    function finishes(rows, mine) {
+        const upper = rows.map(row => ({ ...row, name: String(row.name || '').toUpperCase() }));
+        const first = leaders(upper);
+        const none = played(upper).filter(row => row.saved === 0);
+        const scenes = [];
+        if (first.length > 1) {
+            scenes.push({
+                kind: 'deadheat', ms: 5500, title: 'DEAD HEAT!',
+                sub: listed(first) + ': ' + first[0].saved + ' EACH',
+                players: first.map(row => ({ name: row.name, saved: row.saved })),
+                say: 'A dead heat! Nothing between them.'
+            });
+        } else if (first[0]?.status === 'won') {
+            const own = first[0].id === mine;
+            scenes.push({
+                kind: 'sendoff', ms: 6000, title: own ? 'EVERYONE SAVED!' : first[0].name + ' SAVED EVERYONE!',
+                sub: first[0].saved + ' BABIES RESCUED',
+                say: (own ? 'Everyone is saved!' : first[0].name + ' saved everyone!')
+            });
+        } else if (first.length === 1) {
+            const own = first[0].id === mine;
+            scenes.push({
+                kind: 'points', ms: 5500, title: own ? 'YOU WIN!' : first[0].name + ' WINS!',
+                sub: 'ON POINTS: ' + first[0].saved + ' RESCUED',
+                say: (own ? 'You win' : first[0].name + ' wins') + ' on points.'
+            });
+        } else if (played(upper).length === 1 && played(upper)[0].saved > 0) {
+            const lone = played(upper)[0];
+            scenes.push({
+                kind: 'lost', ms: 5000, title: 'RESCUE OVER', sub: lone.saved + ' RESCUED · WAVE ' + lone.wave,
+                say: 'Rescue over.'
+            });
+        }
+        if (none.length) {
+            const own = none.length === 1 && none[0].id === mine;
+            const who = own ? 'YOU' : none.length === 1 ? none[0].name : listed(none);
+            scenes.push({
+                kind: 'nobody', ms: 5500, title: who + ' SAVED NOBODY!', sub: 'THE BABIES MADE THEIR OWN WAY',
+                say: (own ? 'You' : who.toLowerCase()) + ' saved nobody. The babies are walking.'
+            });
+        }
+        const last = lasts(upper);
+        if (last.length) {
+            const scene = none.length ? scenes[scenes.length - 1] : null;
+            const own = last.length === 1 && last[0].id === mine;
+            if (scene) {                       // saved nobody and came last: one scene does both
+                scene.spoon = true;
+                scene.sub = last.length === 1 ? 'AND THE WOODEN SPOON' : 'AND A WOODEN SPOON EACH';
+                scene.say += ' Wooden spoon.';
+            } else {
+                const who = own ? 'YOU' : last.length === 1 ? last[0].name : listed(last);
+                scenes.push({
+                    kind: 'spoon', ms: 5000, title: 'WOODEN SPOON!', spoon: true,
+                    sub: own ? 'IT IS ALL YOURS' : 'AWARDED TO ' + who,
+                    say: 'And the wooden spoon goes to ' + (own ? 'you' : who.toLowerCase()) + '!'
+                });
+            }
+        }
+        return scenes;
+    }
+
+    return { create, frameAt, script, level, lasts, leaders, champion, finishes, TITLES, CLIP: BEFORE + AFTER, SHOW: 3.4 };
 })();

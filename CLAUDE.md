@@ -562,6 +562,10 @@ wave (4) is the exception: everyone bounces to the same beat (slower, `ZIGZAG_PA
 a breather. A launch is timed off the PREVIOUS baby's bounces using the NEXT baby's window (`after`
 in `planWave`).
 
+Half way through the finale (wave 5) there is one high pair (`z: true` launches, `PAIR_PACE`): two
+from the top window, bouncing as high as that window says, 121323. It only works while their second
+bounce lasts at least `gap + TWO_LANES`.
+
 ## Bouncing Babies presentation
 
 `bouncingbabies-art.js` (renderer), `-sound.js` (music, effects, speech), `-intro.js` (the
@@ -585,6 +589,21 @@ A round ends with a send-off on every screen; a big screen first replays highlig
 `sim/bouncingbabies-net.js` ignores what a big screen draws on its own playfield, which is only
 ever a replay. A quiet phone keeps its seat (`holdMs` in `retro-rooms.js`,
 `unit/retro-rooms.test.js`).
+
+## The critter games
+
+`kaboomcritters`, `puddlestomp`, `thudorthrough`, `splintersprint` and `shareorsnatch` share one
+cast and one host, and follow Bouncing Babies' shape (`retro-rooms.js` rooms, `?tv=` watchers,
+`?mode=tvsimulation|playersimulation`, a joke book with memory, awards and a wooden spoon).
+
+- `<game>-play.js` is pure rules (unit-tested in `unit/<game>.test.js`); **the host runs it** and
+  `view()` never sends what players must not know (fuses, paper doors, choices, bets).
+- `critter-species.js`: every face in `AVATAR_POOL` as a parts list, its accent colour, the face
+  picker, robot names. `kaboomcritters-art.js` is the one puppet (poses, rain/helmet gear) and the
+  tortoise host; all five pages load it, so a change there touches all five.
+- Each game keeps its own versioned `?v=` script tags; none are in the shared stamp list.
+- These pages have no `#app`, so `tests/games.js` marks them `noApp` (skipped by
+  `phone-host-room`, still in the connection battery); each has its own e2e spec.
 
 ## Plump Trek specifics
 

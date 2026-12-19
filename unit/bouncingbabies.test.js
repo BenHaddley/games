@@ -162,10 +162,10 @@ test('every planned wave keeps catches in different lanes at least a gap apart',
         state.wave = wave;
         state.quota = game.quotaFor(wave);
         game.planWave(state);
-        const off = h => game.offsetsFor(state, h);
+        const off = launch => game.offsetsFor(state, launch.h, launch.z);
         for (let i = 0; i < state.schedule.length; i++) {
             for (let j = i + 1; j < state.schedule.length; j++) {
-                const a = off(state.schedule[i].h), b = off(state.schedule[j].h);
+                const a = off(state.schedule[i]), b = off(state.schedule[j]);
                 for (let x = 0; x < 3; x++) {
                     for (let y = 0; y < 3; y++) {
                         if (x === y) continue;
@@ -210,10 +210,10 @@ test('window heights spread and get used more every wave, without breaking catch
             state.quota = game.quotaFor(wave);
             game.planWave(state);
             for (const launch of state.schedule) seen[launch.h]++;
-            const off = h => game.offsetsFor(state, h);
+            const off = launch => game.offsetsFor(state, launch.h, launch.z);
             for (let i = 0; i < state.schedule.length; i++) {
                 for (let j = i + 1; j < state.schedule.length; j++) {
-                    const a = off(state.schedule[i].h), b = off(state.schedule[j].h);
+                    const a = off(state.schedule[i]), b = off(state.schedule[j]);
                     for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) {
                         if (x === y) continue;
                         const apart = Math.abs(state.schedule[i].t + a[x] - state.schedule[j].t - b[y]);
@@ -258,7 +258,7 @@ test('wave one is serial and slow; hardness climbs every wave; wave 4 is the zig
             // walk 0→1→2 once per baby with long rests.
             const events = [];
             for (const launch of state.schedule) {
-                const off = game.offsetsFor(state, launch.h);
+                const off = game.offsetsFor(state, launch.h, launch.z);
                 for (let lane = 0; lane < 3; lane++) events.push({ t: launch.t + off[lane], lane });
             }
             events.sort((a, b) => a.t - b.t || a.lane - b.lane);
@@ -403,7 +403,7 @@ test('no two babies ever land on a net position together: each gets its own boun
             state.wave = wave;
             state.quota = game.quotaFor(wave);
             game.planWave(state);
-            const catches = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })));
+            const catches = state.schedule.flatMap(({ t, h, z }) => game.offsetsFor(state, h, z).map((offset, lane) => ({ lane, at: t + offset })));
             for (let lane = 0; lane < 3; lane++) {
                 const times = catches.filter(c => c.lane === lane).map(c => c.at).sort((a, b) => a - b);
                 for (let i = 1; i < times.length; i++) {
@@ -470,7 +470,7 @@ test('after a miss the net is still never needed in two places at once', () => {
                     return [0, 1, 2].filter(lane => lane >= b.leg).map(lane => { const due = { lane, at }; at += b.legMs[lane + 1]; return due; });
                 });
                 const waiting = state.schedule.slice(state.nextIndex)
-                    .flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })));
+                    .flatMap(({ t, h, z }) => game.offsetsFor(state, h, z).map((offset, lane) => ({ lane, at: t + offset })));
                 for (const later of waiting) for (const other of air) {
                     if (later.lane !== other.lane) assert.ok(Math.abs(later.at - other.at) >= state.gap - 1e-9, `seed ${game_} wave ${wave}: ${Math.abs(later.at - other.at)}s apart`);
                 }
@@ -502,7 +502,7 @@ test('the zig-zag wave really zig-zags: left, middle, left, right, middle, left,
     for (let seed = 1; seed <= 40; seed++) {
         const state = game.create(seed);
         state.wave = 4; state.quota = game.quotaFor(4); game.planWave(state);
-        const lanes = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })))
+        const lanes = state.schedule.flatMap(({ t, h, z }) => game.offsetsFor(state, h, z).map((offset, lane) => ({ lane, at: t + offset })))
             .sort((a, b) => a.at - b.at).map(c => c.lane + 1).join('');
         for (let i = 0; i + 9 <= 3 * (state.quota - state.quota % 3); i += 9) { total++; if (lanes.slice(i, i + 9) === '121321323') matched++; }
     }
@@ -516,7 +516,7 @@ test('no wave asks for more than a person can press', () => {
         for (let wave = 1; wave <= game.WIN_WAVE; wave++) {
             const state = game.create(seed);
             state.wave = wave; state.quota = game.quotaFor(wave); game.planWave(state);
-            const catches = state.schedule.flatMap(({ t, h }) => game.offsetsFor(state, h).map((offset, lane) => ({ lane, at: t + offset })))
+            const catches = state.schedule.flatMap(({ t, h, z }) => game.offsetsFor(state, h, z).map((offset, lane) => ({ lane, at: t + offset })))
                 .sort((a, b) => a.at - b.at);
             for (let i = 1; i < catches.length; i++) {
                 if (Math.abs(catches[i].lane - catches[i - 1].lane) === 2) {
@@ -551,5 +551,20 @@ test('a flawless player with a person\'s hands clears all five waves without a s
         }
         assert.equal(state.phase, 'won', `seed ${seed} stopped in wave ${state.wave}`);
         assert.equal(state.chances, 5, `seed ${seed} missed`);
+    }
+});
+
+test('half way through the finale, a high pair to zig-zag under', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+        const state = game.create(seed);
+        state.wave = 5; state.quota = game.quotaFor(5); game.planWave(state);
+        assert.equal(state.schedule.length, state.quota, 'seed ' + seed + ': the finale keeps its size');
+        const first = state.schedule.findIndex(launch => launch.z);
+        const pair = state.schedule.filter(launch => launch.z);
+        assert.deepEqual(pair.map(launch => launch.h), [2, 2], 'seed ' + seed + ': two, from the top window');
+        assert.ok(first >= 6 && first <= 12, 'seed ' + seed + ': starts at baby ' + (first + 1));
+        const lanes = pair.flatMap(({ t, h, z }) => game.offsetsFor(state, h, z).map((offset, lane) => ({ lane, at: t + offset })))
+            .sort((a, b) => a.at - b.at).map(c => c.lane + 1).join('');
+        assert.equal(lanes, '121323', 'seed ' + seed);
     }
 });

@@ -31,6 +31,15 @@ button:active { transform: translateY(2px); }
 .primary:active { box-shadow: 0 1px 0 #2b8f98; }
 header button[aria-pressed="false"] { opacity: .55; }
 #again:disabled { opacity: .4; cursor: default; }
+/* inviting players is the main job of a lobby */
+#invite-wrap .share-room button, #guest-invite-wrap .share-room button { background: var(--cyan); border-color: transparent; color: #201730; }
+#result-quip:empty, #awards:empty { display: none; }
+#awards { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; color: var(--muted); }
+#result-quip { font-style: italic; font-weight: 700; }
+#results-join { display: flex; gap: 1rem; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center; }
+#results-qr { width: clamp(7rem, 22vmin, 14rem); background: #fff; padding: .4rem; border-radius: .45rem; }
+#results-qr svg { display: block; width: 100%; shape-rendering: crispEdges; }
+#results-code { font: 900 clamp(1.6rem, 5vmin, 3rem) monospace; letter-spacing: .1em; color: var(--pink); }
 
 #marquee {
     display: block; margin: .8rem auto 0; width: min(100%, 34dvh * 1.6); aspect-ratio: 320 / 200;

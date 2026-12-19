@@ -26,6 +26,8 @@ const BouncingBabies = (() => {
         : from === to ? STAGGER - 1e-6 : game.gap;
     // The zig-zag's babies hang longer: its difficulty is the pattern, not the speed.
     const ZIGZAG_PACE = 1.21;
+    // The finale's one high pair: just slow enough, with a top window's bounce, to swing under both.
+    const PAIR_PACE = .96;
     // Five waves, then the rescue is won. Wave 4 is the back-and-forth
     // (zig-zag) exam; clearing wave 5 ends the game for that pilot.
     const WIN_WAVE = 5;
@@ -43,7 +45,8 @@ const BouncingBabies = (() => {
     const LAUNCH_YS = [112, 72, 46, 148];        // px from top
     // A longer drop bounces higher, and a higher bounce takes longer: the same gravity
     // means the time goes with the square root of the height.
-    const BOUNCE_LIFT = [.75, 1, 1.22, .62];
+    // Spread wider than the drop heights alone would give, so it can be seen at a glance.
+    const BOUNCE_LIFT = [.65, 1, 1.45, .5];
     // The exception is the zig-zag wave, where everyone bounces to the same beat.
     const liftFor = (game, h) => game.zigzag ? 1 : BOUNCE_LIFT[h];
 
@@ -96,8 +99,8 @@ const BouncingBabies = (() => {
         if (wave === 2) return { chases: 4, strides: 2, stacks: 0, chain: 3 };
         if (wave === 3) return { chases: 5, strides: 2, stacks: 1, chain: 3 };
         if (wave === 4) return { chases: Math.max(10, quota - 2), strides: 0, stacks: 0, chain: quota };
-        // wave 5 — stacks + chases, no let-up
-        return { chases: Math.max(7, quota - 8), strides: 2, stacks: 2, chain: 4 };
+        // wave 5 — stacks + chases, no let-up, and one high pair to zig-zag under half way
+        return { chases: Math.max(4, quota - 10), strides: 2, stacks: 2, chain: 4 };
     }
 
     // A catch at one net position and a catch at a different one can never be
@@ -105,10 +108,10 @@ const BouncingBabies = (() => {
     // SAME lane may be close (one hold takes both) but never closer than STAGGER.
     // Each launch carries its own window height, so its own first-leg length
     // and therefore its own catch times.
-    function conflictAt(game, candidate, height, schedule) {
-        const mine = offsetsFor(game, height);
+    function conflictAt(game, candidate, height, schedule, zig) {
+        const mine = offsetsFor(game, height, zig);
         for (const launch of schedule) {
-            const theirs = offsetsFor(game, launch.h);
+            const theirs = offsetsFor(game, launch.h, launch.z);
             for (let i = 0; i < 3; i++) {
                 for (let j = 0; j < 3; j++) {
                     const apart = Math.abs(candidate + mine[i] - launch.t - theirs[j]);
@@ -119,22 +122,25 @@ const BouncingBabies = (() => {
         return false;
     }
 
-    function leg0For(game, h) {
-        return DURATIONS[0] * game.pace * HEIGHT_FACTORS[h];
+    // `zig` marks the finale's high pair: a little slower than the wave around them,
+    // bouncing as high as their window says.
+    function leg0For(game, h, zig) {
+        return DURATIONS[0] * (zig ? PAIR_PACE : game.pace) * HEIGHT_FACTORS[h];
     }
 
-    function legsFor(game, h) {
+    function legsFor(game, h, zig) {
         const k = Math.sqrt(liftFor(game, h));
-        return [leg0For(game, h), game.legMs[1] * k, game.legMs[2] * k, game.legMs[3] * k];
+        const later = leg => (zig ? DURATIONS[leg] * PAIR_PACE : game.legMs[leg]) * k;
+        return [leg0For(game, h, zig), later(1), later(2), later(3)];
     }
 
-    function flightFor(game, h) {
-        return legsFor(game, h).reduce((sum, leg) => sum + leg, 0);
+    function flightFor(game, h, zig) {
+        return legsFor(game, h, zig).reduce((sum, leg) => sum + leg, 0);
     }
 
     // When a baby from window h reaches each net position, counted from its launch.
-    function offsetsFor(game, h) {
-        const [l0, l1, l2] = legsFor(game, h);
+    function offsetsFor(game, h, zig) {
+        const [l0, l1, l2] = legsFor(game, h, zig);
         return [l0, l0 + l1, l0 + l1 + l2];
     }
 
@@ -165,7 +171,7 @@ const BouncingBabies = (() => {
         let shift = dt;
         for (let i = game.nextIndex; i < game.schedule.length; i++) {
             const launch = game.schedule[i];
-            const offsets = offsetsFor(game, launch.h);
+            const offsets = offsetsFor(game, launch.h, launch.z);
             const clashes = t => offsets.some((offset, lane) => due.some(other =>
                 Math.abs(t + offset - other.at) < needed(game, lane, other.lane)));
             while (clashes(launch.t + shift)) shift += .05;
@@ -227,8 +233,9 @@ const BouncingBabies = (() => {
         const stackSizes = [];
         for (let i = 0; i < stacks; i++) stackSizes.push(game.wave >= 5 && nextRandom(game) < .35 ? 3 : 2);
         const stackLaunches = stackSizes.reduce((a, b) => a + b, 0);
-        if (game.wave >= 5) chases = Math.max(chases, game.quota - 6 - stackLaunches);
-        const serials = Math.max(0, game.quota - chases - strides - stackLaunches);
+        const finaleZig = game.wave >= 5 ? 2 : 0;
+        if (finaleZig) chases = Math.max(chases, game.quota - 8 - stackLaunches);
+        const serials = Math.max(0, game.quota - chases - strides - stackLaunches - finaleZig);
         // Early waves keep a little organic jitter; by the finale the rhythm is exact.
         const fade = Math.max(0, 1.05 - game.wave * .18);
         const items = [];
@@ -260,13 +267,19 @@ const BouncingBabies = (() => {
                     [items[items.length - 1], items[first]] = [items[first], items[items.length - 1]];
                 }
             }
+            if (finaleZig) {
+                // half way by babies, not by items: a run or a stack is several
+                let before = 0, at = 0;
+                for (; at < items.length && before < (game.quota - finaleZig) / 2; at++) before += items[at].size || items[at].run;
+                items.splice(at, 0, { kind: 'zig', run: 1 });
+            }
         }
         const schedule = [];
         let latest = 0;
-        const emit = (h, at) => {
+        const emit = (h, at, zig) => {
             let t = Math.max(at, latest + .05);
-            while (conflictAt(game, t, h, schedule)) t += .05;
-            schedule.push({ t, h });
+            while (conflictAt(game, t, h, schedule, zig)) t += .05;
+            schedule.push(zig ? { t, h, z: true } : { t, h });
             latest = t;
             return t;
         };
@@ -274,12 +287,25 @@ const BouncingBabies = (() => {
         // leaves behind a rule that is asked once that window is known. Timing the next
         // one's first catch off this one's bounces is what makes the net zig-zag.
         let after = () => game.time + FIRST_DELAY;
-        const follow = (t, h, catchNo, pause) => {
-            const landed = t + offsetsFor(game, h)[catchNo];
-            return next => landed + pause - leg0For(game, next);
+        const follow = (t, h, catchNo, pause, zig) => {
+            const landed = t + offsetsFor(game, h, zig)[catchNo];
+            return next => landed + pause - leg0For(game, next, zig);
         };
+        // when the air is empty again
+        const allDown = () => Math.max(game.time, ...schedule.map(l => l.t + flightFor(game, l.h, l.z)));
         let opening = true;
         for (const item of items) {
+            if (item.kind === 'zig') {
+                // Two from the top window into clear air. The second is caught for the first
+                // time while the first is still on its way: left, middle, left, right, middle, right.
+                const top = 2;
+                const t = emit(top, allDown() + game.gap - leg0For(game, top, true) / 2, true);
+                emit(top, follow(t, top, 1, game.gap * 1.06, true)(top), true);
+                const clear = allDown() + game.gap;
+                after = () => clear;
+                opening = false;
+                continue;
+            }
             for (let run = 0; run < item.run; run++) {
                 if (item.kind === 'stack') {
                     // A stack: babies landing one right after another at every
@@ -324,7 +350,7 @@ const BouncingBabies = (() => {
         }
         game.schedule = schedule;
         game.nextIndex = 0;
-        game.waveEnd = Math.max(...schedule.map(launch => launch.t + flightFor(game, launch.h)));
+        game.waveEnd = Math.max(...schedule.map(launch => launch.t + flightFor(game, launch.h, launch.z)));
     }
 
     function pointFor(baby, now) {
@@ -350,7 +376,7 @@ const BouncingBabies = (() => {
             game.launches.push(launch.t);
             game.babies.push({
                 leg: 0, start: launch.t, born: launch.t, launchY: LAUNCH_YS[launch.h],
-                legMs: legsFor(game, launch.h), lift: liftFor(game, launch.h)
+                legMs: legsFor(game, launch.h, launch.z), lift: liftFor(game, launch.h)
             });
             game.nextIndex++;
             game.launched++;

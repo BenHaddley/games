@@ -767,9 +767,9 @@ function shareRoomHTML(code, joinUrl) {
         <div class="share-room-code">Room <b>${c}</b></div>
         <div class="share-room-btns">
             <button class="btn btn-g btn-sm" onclick='copyRoomLink(${j}, this)'>🔗 Copy link</button>
-            <button class="btn btn-g btn-sm" onclick='shareRoomLink(${j}, ${t})'>📤 Share</button>
+            <button class="btn btn-g btn-sm" onclick='shareRoomLink(${j}, ${t}, this)'>📤 Share</button>
         </div>
-        <div class="share-room-hint">Send this to anyone who can't see the TV</div>
+        <div class="share-room-hint">Send this to friends who want to join</div>
     </div>`;
 }
 
@@ -1155,11 +1155,11 @@ function copyRoomLink(url, btn) {
     // the link is at least selectable rather than unreachable
     try { window.prompt('Copy this link', url); } catch (_) {}
 }
-function shareRoomLink(url, text) {
+function shareRoomLink(url, text, btn) {
     try {
         if (navigator.share) { navigator.share({ title: 'Game night', text, url }).catch(() => {}); return; }
     } catch (_) {}
-    copyRoomLink(url, null);
+    copyRoomLink(url, btn);   // no share sheet: copy, and say so on the button
 }
 const SHARE_ROOM_CSS = `.share-room{margin-top:12px;padding:10px 12px;border:1px dashed var(--border2,rgba(255,255,255,.18));
 border-radius:12px;text-align:center}

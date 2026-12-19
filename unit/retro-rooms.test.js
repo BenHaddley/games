@@ -23,13 +23,13 @@ function room(extra = {}) {
         onInput: (id, msg) => inputs.push([id, msg.type]), ...extra
     });
     host.host();
-    function phone(id, name) {
+    function phone(id, name, type = 'join') {
         const handlers = {};
         const conn = { open: true, got: [], on: (event, fn) => { handlers[event] = fn; }, send: msg => conn.got.push(msg) };
         onConnection(conn);
         conn.say = msg => handlers.data(msg);
         conn.drop = () => { conn.open = false; handlers.close?.(); };
-        conn.say({ type: 'join', id, name });
+        conn.say({ type, id, name });
         return conn;
     }
     return { host, phone, inputs, wait: ms => { now += ms; }, play: on => { playing = on; } };
@@ -86,4 +86,13 @@ test('held seats never lock a newcomer out of a full room', () => {
     const eve = r.phone('dev9', 'Eve');
     assert.ok(!eve.got.some(m => m.type === 'rejected'));
     assert.deepEqual(online(r.host), ['Ann', 'Eve', 'Cy', 'Di']);
+});
+
+test('a phone host can tell whether a screen is watching', () => {
+    const r = room();
+    assert.equal(r.host.viewers, 0);
+    const screen = r.phone('tv1', 'x', 'join_viewer');
+    assert.equal(r.host.viewers, 1);
+    screen.drop();
+    assert.equal(r.host.viewers, 0);
 });

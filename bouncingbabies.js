@@ -44,13 +44,13 @@
     const FINISH_WAIT_MS = 8000;   // how long the first finisher waits for race clocks to catch up
     const replays = new Map(); // big screens: id -> { mirror, world, heard }
     let replayRound = -1;      // spectator: the round its replays belong to
-    const FINALE_MS = 5000;    // the wave-5 send-off, before the results card
     const AGAIN_GUARD_MS = 2000; // thumbs are still tapping: "Play again" waits this long
     const REEL_LEAD_MS = 1200; // title card, while the replays catch up with the finish
     const DEMO_SECONDS = 5;    // how long the looping demo holds its results
     let finale = null;         // { from, reelMs, ... } while highlights and send-off play
     let reel = null;           // a big screen's record of the round's best moments
     let reelRound = null;
+    let quips = null, quipRound = null;   // this round's jokes, chosen once by whoever runs it
     let againAt = 0;           // performance.now() before which a restart is ignored
     let finaleTimer = 0, againTimer = 0;
     let firstWinAt = 0;        // host: when the first 'cleared wave 5' came in
@@ -109,10 +109,10 @@
         text('watch-status', noPeer
             ? (Date.now() - watchSince > 10000
                 ? 'Can’t load the network library — check this device’s internet connection.'
-                : 'Connecting to scoreboard ' + watchCode + '…')
+                : 'Connecting to room ' + watchCode + '…')
             : dialing
                 ? (watchTries > 1 ? 'Still trying to reach room ' + watchCode + '… (attempt ' + watchTries + ')'
-                    : 'Connecting to scoreboard ' + watchCode + '…')
+                    : 'Connecting to room ' + watchCode + '…')
                 : 'Couldn’t reach room ' + watchCode + ' yet — trying again…');
         $('watch-retry').hidden = dialing;
         $('watch-cancel').hidden = dialing;
@@ -237,44 +237,64 @@
         return row.status === 'forfeit' ? count + ' · Disconnected' : count;
     }
 
+    // The device running the round picks the words and the gag, and remembers them.
+    function pickQuips(rows) {
+        let recent = [];
+        try { recent = JSON.parse(localStorage.getItem('bouncingbabies-jokes')) || []; } catch (_) {}
+        const picked = BBJokes.choose(BBReel.finishes(rows).map(scene => scene.kind), rows, Array.isArray(recent) ? recent : []);
+        try { localStorage.setItem('bouncingbabies-jokes', JSON.stringify(picked.recent)); } catch (_) {}
+        return { lines: picked.lines, titles: picked.titles, gag: picked.gag };
+    }
     const bigScreen = () => room.mode === 'tv' || room.mode === 'viewer' || tvSim;
     // how long the highlights run, for a round won by `winner` (0: nothing to show)
     function reelLength(winner) {
         const clips = reel ? reel.count(winner) : 0;
-        return clips ? REEL_LEAD_MS + clips * BBReel.CLIP * 1000 : 0;
+        return clips ? REEL_LEAD_MS + clips * BBReel.SHOW * 1000 : 0;
     }
     const celebrate = () => {
         if (typeof startConfetti === 'function') startConfetti(2600, ['#55f5ff', '#ff55ef', '#ffe45c', '#7dff9a', '#ffffff']);
     };
 
     // A round has just ended. A big screen shows the highlights first - its players were
-    // watching their phones - then, if somebody cleared wave 5, every screen plays the
-    // send-off. Each screen runs its own; the results are already in.
+    // watching their phones - then every screen plays the finishes the scores call for
+    // (BBReel.finishes). Each screen runs its own; the results are already in.
     function beginEnding(state) {
-        const winners = (state.rows || []).filter(row => row.status === 'won');
+        const rows = state.rows || [];
         const mine = solo ? 'solo' : room.mode === 'host' ? room.selfId : state.self;
         clearTimeout(finaleTimer);
         clearTimeout(againTimer);
         finale = null;
-        const own = winners.find(row => row.id === mine);
-        const winner = own || winners[0];
-        const reelMs = bigScreen() ? reelLength(winners[0]?.id) : 0;
-        const wait = reelMs + (winner ? FINALE_MS : 0);
+        const winnerId = BBReel.champion(rows);
+        const scenes = BBReel.finishes(rows, mine);
+        const scenesMs = scenes.reduce((ms, scene) => ms + scene.ms, 0);
+        const reelMs = bigScreen() ? reelLength(winnerId) : 0;
+        const wait = reelMs + scenesMs;
         // a captain's phone leaves the TV to finish its highlights
-        const hold = Math.max(wait, (state.reelMs || 0) + (winner ? FINALE_MS : 0)) + AGAIN_GUARD_MS;
+        const hold = Math.max(wait, (state.reelMs || 0) + scenesMs) + AGAIN_GUARD_MS;
         againAt = performance.now() + hold;
         againTimer = setTimeout(() => { $('again').disabled = false; }, hold);
+        if (tvSim) {
+            text('demo-next', '');
+            setTimeout(() => demoAgain(DEMO_SECONDS), wait);
+        }
         if (!wait) return;
+        for (const scene of scenes) {
+            scene.line = state.quips?.lines[scene.kind] || '';
+            scene.title = state.quips?.titles[scene.kind] || scene.title;
+            scene.gag = state.quips?.gag;
+        }
+        if (scenes.length && !bigScreen() && state.reelMs) scenes[scenes.length - 1].sub = 'NOW LOOK AT THE TV!';
         finale = {
-            from: performance.now(), reelMs, clips: null, clip: -1, heard: 0, sentOff: false,
-            winnerId: winners[0]?.id || null,
-            names: new Map((state.rows || []).map(row => [row.id, row.name.toUpperCase()])),
-            title: winner && (solo || own || winners.length > 1 ? 'EVERYONE SAVED!' : winner.name.toUpperCase() + ' SAVED EVERYONE!'),
-            sub: winner && (!bigScreen() && state.reelMs ? 'NOW LOOK AT THE TV!' : winner.saved + ' BABIES RESCUED')
+            from: performance.now(), reelMs, clips: null, clip: -1, heard: 0, scenes, scene: -1,
+            winnerId, round: state.round || 0, script: null,
+            names: new Map(rows.map(row => [row.id, row.name]))
         };
         finaleTimer = setTimeout(() => { finale = null; show(view); }, wait);
     }
 
+    const SCENE_SOUND = { sendoff: 'sendoff', points: 'sendoff', deadheat: 'wave', nobody: 'over', lost: 'over', spoon: 'save' };
+    // two of the finishes borrow another's picture
+    const SCENE_ART = { sendoff: 'finale', points: 'finale', lost: 'nobody' };
     // One frame of whatever the ending is up to.
     function drawEnding(now) {
         const t = now - finale.from;
@@ -289,8 +309,9 @@
                 const champion = entries.find(p => p.id === finale.winnerId);
                 if (champion) reel.note(champion.id, champion.game);
                 finale.clips = reel.clips(finale.winnerId);
+                finale.script = BBReel.script(finale.clips, id => finale.names.get(id) || '', finale.round);
             }
-            const index = Math.min(finale.clips.length - 1, Math.floor((t - REEL_LEAD_MS) / (BBReel.CLIP * 1000)));
+            const index = Math.min(finale.clips.length - 1, Math.floor((t - REEL_LEAD_MS) / (BBReel.SHOW * 1000)));
             const clip = finale.clips[index];
             if (!clip) return;
             if (index !== finale.clip) {
@@ -298,22 +319,30 @@
                 finale.heard = 0;
                 BBArt.forget(localCtx);
                 beep('count');
+                // the big screen is the commentator; phones keep quiet while it talks
+                if (voiceOn && BBSound.primed) BBSound.say(finale.script[index].line, { urgent: true });
             }
-            const game = BBReel.frameAt(clip, (t - REEL_LEAD_MS) / 1000 - index * BBReel.CLIP);
+            const game = BBReel.frameAt(clip, (t - REEL_LEAD_MS) / 1000 - index * BBReel.SHOW);
             for (const effect of game.effects) {
                 if (effect.at > finale.heard) { finale.heard = effect.at; BBSound.play(effect.kind, { lane: effect.lane }); }
             }
             BBArt.draw(localCtx, game);
-            BBArt.banner(localCtx, BBReel.TITLES[clip.kind](finale.names.get(clip.id) || ''));
+            BBArt.banner(localCtx, finale.script[index].title, 'HIGHLIGHTS', finale.script[index].line);
             return;
         }
-        if (!finale.title) return;
-        if (!finale.sentOff) {
-            finale.sentOff = true;
-            beep('sendoff');
-            if (finale.reelMs) celebrate();
+        let into = t - finale.reelMs, index = 0;
+        while (index < finale.scenes.length && into >= finale.scenes[index].ms) into -= finale.scenes[index++].ms;
+        const scene = finale.scenes[index];
+        if (!scene) return;
+        if (index !== finale.scene) {
+            finale.scene = index;
+            beep(SCENE_SOUND[scene.kind]);
+            if (finale.reelMs && ['sendoff', 'points', 'deadheat'].includes(scene.kind)) celebrate();
+            if (bigScreen() && voiceOn && BBSound.primed) BBSound.say(scene.line || scene.say, { urgent: true });
         }
-        BBArt.finale(localCtx, (t - finale.reelMs) / 1000, finale);
+        BBArt[SCENE_ART[scene.kind] || scene.kind](localCtx, into / 1000, scene.kind === 'lost' ? { ...scene, dry: true } : scene);
+        BBArt.gag(localCtx, scene.gag, into / 1000);
+        if (scene.line && into > 700) BBArt.quip(localCtx, scene.line);
     }
 
     // The demo loops: count down on the results card, then fly again.
@@ -373,7 +402,16 @@
         $('results').hidden = !over || sendingOff;
         $('again').hidden = tv || !captain;
         $('again').disabled = performance.now() < againAt;
-        $('demo-next').hidden = !tvSim;
+        const tvBusy = over && !bigScreen() && state.reelMs > 0;
+        $('demo-next').hidden = !(tvSim || tvBusy);
+        // between rounds is when somebody new can join: show them how
+        const inviting = over && !sendingOff && !tvSim && (bigScreen() || hostplay) && Boolean(room.code || state.roomCode);
+        $('results-join').hidden = !inviting;
+        if (inviting) {
+            text('results-code', room.code || state.roomCode);
+            if (!$('results-qr').innerHTML) room.qr($('results-qr'));
+        } else $('results-qr').innerHTML = '';
+        if (tvBusy) text('demo-next', 'Watch the highlights on the TV!');
         $('result-hint').hidden = solo || simulation;
         $('standings').hidden = solo;
         // The skippable tutorial: on the display (or the captain's phone) while
@@ -384,15 +422,17 @@
         $('intro-always').checked = alwaysSkip;
         // (confetti waits for the send-off where highlights come first)
         if (over && before !== 'results' && !finale?.reelMs) {
-            const happy = solo ? self?.status === 'won' : state.rows.length && state.rows[0].status !== 'forfeit';
+            const happy = solo ? self?.status === 'won' : state.rows.some(row => row.status !== 'forfeit' && row.saved > 0);
             if (happy) celebrate();
         }
         if (lobby) {
-            $('join-info').hidden = room.mode === 'viewer';
+            if (bigScreen() && !tvSim && room.code && !$('qr').innerHTML) room.qr($('qr'));   // a watching screen invites too
             const names = state.roster.map(p => (p.logo ? p.logo + ' ' : '') + p.name).join('  ·  ');
             text('roster', names || 'Waiting for players…');
             text('brief-roster', names);
-            text('lobby-hint', lead ? lead.name + ' starts the rescue from their phone.' : 'Scan to join. Up to four players race on their own phones — the fastest to clear wave 5 wins.');
+            $('brief-roster').hidden = hostplay;   // the lobby card above lists everyone
+            text('lobby-hint', hostplay ? 'Scan to join, then press Start rescue below.'
+                : lead ? 'Scan to join. ' + lead.name + ' starts the rescue from their phone.' : 'Scan to join. Up to four players race on their own phones — the fastest to clear wave 5 wins.');
             text('start-hint', captain ? (hostplay || remote ? 'Your playfield is on this screen. Tap ← or → to move your net.'
                 : 'Your playfield is on your phone. Tap ← or → to move your net.')
                 : 'Waiting for ' + (lead?.name || 'the captain') + ' to start.');
@@ -419,30 +459,51 @@
         }
         if (intro) text('scoreline', '');
         if (over) {
-            const winner = !solo && state.rows.length && state.rows[0].status !== 'forfeit' ? state.rows[0] : null;
-            const tied = winner?.status === 'won'
-                ? state.rows.filter(row => row.status === 'won' && row.time - winner.time < .001) : [];
-            const crowned = row => tied.length > 1 ? tied.some(t => t.id === row.id) : Boolean(winner) && row.id === winner.id;
+            const first = solo ? [] : BBReel.leaders(state.rows);
+            const tied = first.length > 1 ? first : [];
+            const winner = first.length === 1 ? first[0] : null;
+            const crowned = row => first.some(t => t.id === row.id);
+            const nobody = !solo && !first.length;
             const soloWon = solo && self && self.status === 'won';
+            const names = tied.map(row => row.name).join(' and ');
             text('result-score', solo
                 ? (soloWon
                     ? 'Rescue complete — wave 5 cleared · ' + self.saved + ' rescued · Best ' + state.top
                     : self.saved + ' rescued · Wave ' + self.wave + ' · Best ' + state.top)
-                : tied.length > 1
-                    ? '👑 ' + tied.map(row => row.name).join(' and ') + ' tie — wave 5 cleared in ' + clock(winner.time)
+                : tied.length
+                    ? '🤝 Dead heat! ' + names + (tied[0].status === 'won'
+                        ? ' both cleared wave 5 in ' + clock(tied[0].time) : ' — ' + tied[0].saved + ' rescued each')
                 : winner
                     ? (winner.status === 'won'
                         ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' clears wave 5 in ' + clock(winner.time) + ' — ' + winner.saved + ' rescued'
                         : '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' wins — ' + winner.saved + ' rescued · Wave ' + winner.wave)
-                    : 'Rescue scores');
+                    : 'Nobody saved a single baby!');
+            text('result-quip', Object.values(state.quips?.lines || {}).join(' '));
+            $('awards').replaceChildren(...BBJokes.awards(state.rows, state.round || 0).map(award => {
+                const item = document.createElement('li');
+                item.textContent = award.icon + ' ' + award.title + ': ' + award.name + ' (' + award.why + ')';
+                return item;
+            }));
             text('result-hint', tv || !captain ? (lead ? lead.name + ' can start another rescue.'
                 : 'Join room ' + room.code + ' to play again.') : '');
-            if (!solo) RetroRooms.scorecard($('standings'),
-                state.rows.map(row => ({ ...row, name: (crowned(row) ? '👑 ' : '') + (row.logo ? row.logo + ' ' : '') + row.name })), label);
-            if (speaking && voiceOn && BBSound.primed && !spokenOver) {
+            if (!solo) {
+                // level players share a place; whoever is last holds the spoon
+                const level = BBReel.level, spoons = new Set(BBReel.lasts(state.rows).map(row => row.id));
+                let place = 1;
+                RetroRooms.scorecard($('standings'), state.rows.map((row, i) => {
+                    if (!level(row, state.rows[i - 1])) place = i + 1;
+                    const shared = level(row, state.rows[i - 1]) || level(row, state.rows[i + 1]);
+                    return { ...row, name: (shared ? '=' : '') + place + '. ' + (crowned(row) ? '👑 ' : '') + (row.logo ? row.logo + ' ' : '') + row.name
+                        + (spoons.has(row.id) ? ' 🥄' : '') };
+                }), label, false);
+            }
+            if (speaking && voiceOn && BBSound.primed && !spokenOver && !(state.reelMs && !bigScreen())) {
                 spokenOver = true;
-                if (solo) say(soloWon ? 'Rescue complete — wave 5 cleared!' : 'Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
-                else if (tied.length > 1) say('A dead heat!');
+                const joke = Object.values(state.quips?.lines || {})[0];
+                if (joke) say(joke);
+                else if (solo) say(soloWon ? 'Rescue complete — wave 5 cleared!' : 'Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
+                else if (tied.length) say('A dead heat!');
+                else if (nobody) say('Nobody saved a single baby!');
                 else if (winner) say(winner.id === (room.mode === 'host' ? room.selfId : state.self)
                     ? (winner.status === 'won' ? 'You cleared wave 5!' : 'You win — ' + winner.saved + ' rescued!')
                     : winner.name + (winner.status === 'won' ? ' cleared wave 5!' : ' wins with ' + winner.saved + ' rescued!'));
@@ -486,8 +547,13 @@
             || (a.status === 'won' && b.status === 'won' ? a.time - b.time
                 : b.saved - a.saved || b.wave - a.wave || b.time - a.time));
         // `sims` is where a late spectator starts each pilot's replay from.
-        const reelMs = phase === 'results' && room.mode === 'tv' ? reelLength(rows.find(r => r.status === 'won')?.id) : 0;
-        const state = { phase, intro: introScene, roster, rows, top, reelMs, captain: room.captain(), comment, commentSeq, round,
+        // How long phones should leave the TV to its highlights. A phone that hosts cannot
+        // know what a watching TV will pick, so it allows for the most there can be.
+        const reelMs = phase !== 'results' ? 0
+            : room.mode === 'tv' ? reelLength(BBReel.champion(rows))
+            : room.mode === 'host' && room.viewers ? REEL_LEAD_MS + 4 * BBReel.SHOW * 1000 : 0;
+        if (phase === 'results' && quipRound !== round) { quips = pickQuips(rows); quipRound = round; }
+        const state = { phase, intro: introScene, roster, rows, top, reelMs, quips: phase === 'results' ? quips : null, captain: room.captain(), comment, commentSeq, round,
             raceSeed,
             sims: entries.map(p => ({ id: p.id, slot: p.slot, name: p.name, logo: p.logo || '', forfeit: p.forfeit, ack: p.ack || 0,
                 owned: p.owned || 'local', en: p.en || 0,
@@ -553,7 +619,7 @@
     function fillGuestInvite(code) {
         const wrap = $('guest-invite-wrap');
         if (!wrap) return;
-        const show = (room.mode === 'phone' || room.mode === 'host') && code;
+        const show = room.mode === 'phone' && code;   // a hosting phone already has the lobby's invite
         if (!show) {
             wrap.hidden = true;
             wrap.innerHTML = '';
@@ -683,13 +749,13 @@
             for (let slot = 0; slot < total; slot++) {
                 pilots.push({
                     id: playerSim && slot === 0 ? 'solo' : 'bot-' + slot,
-                    name: playerSim && slot === 0 ? 'You' : (['Ace', 'Cleo', 'Finn', 'Rory'][slot] || 'Bot'),
+                    name: playerSim && slot === 0 ? myName() : (['Ace', 'Cleo', 'Finn', 'Rory'][slot] || 'Bot'),
                     logo: playerSim && slot === 0 ? myLogo : LOGOS[slot % LOGOS.length],
                     slot, bot: !(playerSim && slot === 0)
                 });
             }
         } else {
-            pilots = solo ? [{ id: 'solo', name: 'You', slot: 0 }] : room.roster().filter(p => p.online);
+            pilots = solo ? [{ id: 'solo', name: myName(), slot: 0 }] : room.roster().filter(p => p.online);
         }
         if (!pilots.length) return;
         const seed = Math.floor(Math.random() * 2 ** 32);
@@ -879,6 +945,11 @@
         BBSound.prime();
     }
 
+    // the name this device's player goes by: what they typed, else "You"
+    function myName() {
+        return String(typeof savedName === 'function' ? savedName() : '').trim().slice(0, 16) || 'You';
+    }
+
     function playSolo() {
         if (solo || room.mode) return;
         solo = true;
@@ -953,10 +1024,10 @@
             <button type="button" id="host-tv" class="primary">📺 Host the party on this TV</button>
             <p class="help" style="text-align:center; margin:0">Shows a big QR code to join — the first player’s phone gets the start button</p>
             <hr>
-            <label>…or show the scoreboard for an existing room
+            <label>…or watch an existing room on this screen
                 ${codeField({ role: 'viewer', id: 'menu-vcode', value: ui.vcode, setter: 'bb.vcode', onEnter: 'bbWatch()' })}
             </label>
-            <button type="button" id="watch-tv">📺 Open Scoreboard</button>
+            <button type="button" id="watch-tv">📺 Watch this room</button>
         </div>`;
         const youCard = `
         <div class="card">
@@ -973,7 +1044,7 @@
             <label>Room code
                 ${codeField({ role: 'player', id: 'menu-code', value: ui.code, setter: 'bb.code', onEnter: 'bbJoin()' })}
             </label>
-            <button type="button" id="join-btn">📱 Join with your phone</button>
+            <button type="button" id="join-btn" class="primary">📱 Join with your phone</button>
         </div>`;
         const hostCard = `
         <div class="card">
@@ -1046,7 +1117,7 @@
     if (tvSim) start();
     else if (playerSim) { solo = true; start(); }
 
-    $('qr-library').addEventListener('load', () => { if (room.mode === 'tv') room.qr($('qr')); });
+    $('qr-library').addEventListener('load', () => { if (room.mode === 'tv' || room.mode === 'viewer') room.qr($('qr')); });
     $('start').onclick = $('again').onclick = () => send({ type: 'start', skipIntro: alwaysSkip });
     $('sound').onclick = () => {
         sound = !sound;
@@ -1177,7 +1248,7 @@
                     const bounces = events.filter(event => event === 'bounce').length;
                     let line = null;
                     let notable = null;
-                    if (events.includes('won')) { line = (solo ? 'You' : label) + ' cleared wave 5!'; notable = 'won'; }
+                    if (events.includes('won')) { line = label + ' cleared wave 5!'; notable = 'won'; }
                     else if (events.includes('over')) { line = label + ' is out — ' + pilot.game.saved + ' rescued'; notable = 'over'; }
                     else if (bounces >= 3) line = label + ' triple-bounced!';
                     else if (bounces >= 2) line = label + ' double-bounced!';
@@ -1257,12 +1328,6 @@
                 phase = 'results';
                 room.prune();
                 changed = true;
-                if (tvSim) {
-                    text('demo-next', '');
-                    const winner = entries.find(p => p.game.phase === 'won')?.id;
-                    // after the highlights and the send-off
-                    setTimeout(() => demoAgain(DEMO_SECONDS), reelLength(winner) + (someoneWon ? FINALE_MS : 0));
-                }
             }
             if (isRoomHost) {
                 if (changed) publish();
