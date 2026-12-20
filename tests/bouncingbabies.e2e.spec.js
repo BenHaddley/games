@@ -391,3 +391,26 @@ test('a player with nobody to beat is told what they rescued, not that nobody sa
     await expect(page.locator('#result-score')).toContainText(/Dad rescued \d\d/);
     await expect(page.locator('#result-score')).not.toContainText('Nobody');
 });
+
+test('a phone refreshed mid-rescue carries on where it was, not from the start', async ({ browser }) => {
+    test.setTimeout(150_000);
+    const tv = await browser.newPage({ viewport: TV });
+    await tv.goto('/bouncingbabies.html');
+    await tv.getByRole('button', { name: /Host the party on this TV/ }).first().click();
+    await expect.poll(() => tv.evaluate(() => (typeof roomCode !== 'undefined' ? roomCode : null)), { timeout: 30_000 }).toMatch(/^[A-Z]{4}$/);
+    const context = await browser.newContext({ viewport: PHONE });
+    await context.addInitScript(() => localStorage.setItem('bouncingbabies-intro', 'off'));
+    const ann = await context.newPage();
+    await ann.goto('/bouncingbabies.html?room=' + await tv.evaluate(() => roomCode));
+    await ann.locator('#pilot').fill('Ann');
+    await ann.getByRole('button', { name: /Join with your phone/ }).first().click();
+    await ann.locator('#start').click({ timeout: 30_000 });
+    // leave the net alone until a chance has gone
+    await expect(ann.locator('#scoreline')).toContainText(/Chances [1-4] /, { timeout: 60_000 });
+
+    await ann.reload();
+    await expect(ann.locator('#scoreline')).toContainText(/Chances \d/, { timeout: 45_000 });
+    await expect(ann.locator('#scoreline')).not.toContainText('Chances 5');
+    await context.close();
+    await tv.close();
+});

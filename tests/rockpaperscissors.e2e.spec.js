@@ -185,8 +185,11 @@ test('a player knocked out who then refreshes is still told they are out, and is
 
     // …and Ben's phone reloads
     await pages.Ben.reload({ waitUntil: 'load' });
-    await expect.poll(() => tv.evaluate(() =>
-        H.players.filter(p => guestConns[p.id]).length), { timeout: 30_000 }).toBe(4);
+    // wait for the NEW connection: the old one can still look open for a while after a reload
+    await expect.poll(() => tv.evaluate(o => {
+        const p = H.players.find(p => p.name === 'Ben');
+        return p.id !== o && Boolean(guestConns[p.id]);
+    }, benOldId), { timeout: 30_000 }).toBe(true);
     const benNewId = await tv.evaluate(() => H.players.find(p => p.name === 'Ben').id);
     expect(benNewId).not.toBe(benOldId);
 

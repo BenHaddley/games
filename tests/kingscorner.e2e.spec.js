@@ -50,8 +50,7 @@ test('TV-hosted table: deal, draw, play, open a corner, win a round, win the mat
     // Ann is the captain (first to join) — she can see and drive the settings.
     await expect(ann.locator('.tog-row')).toBeVisible({ timeout: 15_000 });
     await ann.getByRole('button', { name: 'Best of 1', exact: true }).click();
-    await ann.waitForTimeout(300);
-    expect(await tv.evaluate(() => H.roundsToWin)).toBe(1);
+    await expect.poll(() => tv.evaluate(() => H.roundsToWin), { timeout: 10_000 }).toBe(1);
 
     // ── Deal the table ──
     await ann.getByRole('button', { name: /Deal the table/ }).click();
@@ -98,6 +97,8 @@ test('TV-hosted table: deal, draw, play, open a corner, win a round, win the mat
 
     await turnPage.getByRole('button', { name: /Draw/ }).click();
     await expect.poll(() => tv.evaluate(() => H.hasDrawnThisTurn), { timeout: 10_000 }).toBe(true);
+    // the phone redraws when the draw comes back: pick the card after that, not before
+    await expect(turnPage.getByRole('button', { name: /End turn/ })).toBeEnabled({ timeout: 10_000 });
 
     await turnPage.locator('[data-card="13S"]').first().click();
     await turnPage.locator('[data-pile="NW"]').click();

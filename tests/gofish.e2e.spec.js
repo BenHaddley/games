@@ -51,6 +51,8 @@ test('TV-hosted table: deal, a hit (go again), a miss (Go Fish, turn passes), a 
     expect(await tv.evaluate(() => H.players.every(p => p.hand.length === 7))).toBe(true);   // 2 players → 7 each
 
     // Another player's actual cards must never cross the wire — only the count.
+    // the host flips its phase a moment before the hands reach the phones
+    await expect.poll(() => bo.evaluate(() => (D && D.myHand || []).length), { timeout: 10_000 }).toBe(7);
     const boBlob = await bo.evaluate(() => JSON.stringify(D));
     expect(boBlob.includes('"myHand"')).toBe(true);
     const annHandIds = await tv.evaluate(() => H.players.find(p => p.name === 'Ann').hand.map(c => c.id));

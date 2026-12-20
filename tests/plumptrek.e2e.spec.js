@@ -1290,9 +1290,11 @@ test('a refresh on your own turn gives you your turn back, and the room keeps mo
 
     // …and the page reloads out from under her
     await pages.Ava.reload({ waitUntil: 'load' });
-    // wait for her to be back in her seat: same two players, both with a live connection
-    await expect.poll(() => tv.evaluate(() =>
-        H.players.filter(p => guestConns[p.id]).length), { timeout: 30_000 }).toBe(2);
+    // wait for the NEW connection: the old one can still look open for a while after a reload
+    await expect.poll(() => tv.evaluate(o => {
+        const p = H.players.find(p => p.name === 'Ava');
+        return p.id !== o && Boolean(guestConns[p.id]);
+    }, oldId), { timeout: 30_000 }).toBe(true);
     expect(await tv.evaluate(() => H.players.length), 'she took her old seat, not a new one').toBe(2);
     const newId = await tv.evaluate(() => (H.players.find(p => p.name === 'Ava') || {}).id);
     expect(newId, 'a refresh really does mint a new peer id').not.toBe(oldId);

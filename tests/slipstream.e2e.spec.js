@@ -48,6 +48,13 @@ test('TV-first: phones drive, the TV draws, the race is classified', async ({ br
     await expect(tv.locator('.cxl-chip')).toHaveCount(2, { timeout: 30_000 });
     await shot(tv, 'slipstream-02-tv-lobby');
     await shot(phones[0], 'slipstream-02-phone-lobby');
+    expect(await phones[0].evaluate(() => {
+        const strip = document.getElementById('game-controls').getBoundingClientRect();
+        return [...document.querySelectorAll('.wrap > *')].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.right > strip.left && r.left < strip.right && r.bottom > strip.top && r.top < strip.bottom;
+        }).map(el => el.className);
+    }), 'the round buttons cover nothing').toEqual([]);
 
     // the TV is the screen, not a controller
     expect(await tv.locator('.pad .key').count(), 'the TV has no driving pad').toBe(0);

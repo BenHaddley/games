@@ -140,7 +140,7 @@ test('simulation buttons follow the selected game and open their own mode from t
     await expect(modes).toHaveCount(2);
     await expect(modes.nth(1)).toHaveAttribute('href', 'letterstorm.html?mode=playersimulation');
 
-    await search.fill('Bouncing Babies');
+    await search.fill('Sky Kid');          // a game with no simulation to offer
     await expect(modes).toHaveCount(0);
 
     await search.fill('Slipstream');

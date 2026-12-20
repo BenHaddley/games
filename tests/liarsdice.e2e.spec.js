@@ -56,7 +56,9 @@ test('phone host: dice are dealt secretly, a bid stands, a challenge resolves', 
     // ── everyone has dice, and only their own ──
     const table = await neil.evaluate(() => H.players.map(p => ({ name: p.name, dice: p.dice.slice() })));
     table.forEach(p => expect(p.dice.length).toBe(5));
-    const jessSees = await jess.evaluate(() => (D && D.myDice) || []);
+    // the phone gets its hand a beat after the deal
+    await expect.poll(() => jess.evaluate(() => ((D && D.myDice) || []).length), { timeout: 10_000 }).toBe(5);
+    const jessSees = await jess.evaluate(() => D.myDice);
     const jessReal = table.find(p => p.name === 'Jess').dice;
     expect(jessSees.slice().sort()).toEqual(jessReal.slice().sort());
     // the host's dice are NOT in the guest's payload anywhere

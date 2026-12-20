@@ -56,6 +56,7 @@ test('TV-hosted table: deal, action cards, Wild + colour, Wild Draw Four (both o
     // ── Wire-payload check: a player's own state must never contain another player's real
     // hand contents — only counts ──
     await tv.evaluate(() => { H.players[0].hand = [{ color: 'red', kind: 'number', value: 3, id: 'r3' }]; H.players[1].hand = [{ color: 'blue', kind: 'number', value: 9, id: 'b9' }]; H.turnIdx = 0; H.discard = [{ color: 'red', kind: 'number', value: 5, id: 'top1' }]; H.activeColor = 'red'; broadcast(); });
+    await expect.poll(() => ann.evaluate(() => D.players.find(p => p.name === 'Bo').handCount), { timeout: 10_000 }).toBe(1);
     const annBlob = await ann.evaluate(() => JSON.stringify(D));
     expect(annBlob.includes('"b9"')).toBe(false);
     expect(JSON.parse(annBlob).players.find(p => p.name === 'Bo').handCount).toBe(1);

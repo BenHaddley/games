@@ -111,9 +111,10 @@ test('TV-first: every drawing gets an exhibition, and the title is the secret', 
 
         // the artist is marked on their own phone and cannot title it
         for (const p of phones) {
-            const isArtist = await p.evaluate(() => !!(D && D.isArtist));
             const name = await p.evaluate(() => myName);
-            expect(isArtist, `${name} should${name === artistName ? '' : ' not'} be the artist`).toBe(name === artistName);
+            // poll: this exhibit reaches the phones a beat after the TV
+            await expect.poll(() => p.evaluate(() => !!(D && D.isArtist)),
+                { timeout: 10_000, message: `${name} should${name === artistName ? '' : ' not'} be the artist` }).toBe(name === artistName);
         }
         const artistPhone = phones[names.indexOf(artistName)];
         await expect(artistPhone.locator('#title-in'), 'the artist gets no title box').toHaveCount(0);

@@ -77,14 +77,14 @@ test('TV-first: pick, stroke streaming, guesses, turn end, podium', async ({ bro
 
     // ── Pick the first word, then draw ──
     await drawer.locator('.word-choice .btn').first().click();
+    await expect.poll(() => tv.evaluate(() => H.cur.word), { timeout: 10_000 }).toBeTruthy();
     const word = await tv.evaluate(() => H.cur.word);
     await expect(drawer.locator('#doodle-cv')).toBeVisible({ timeout: 15_000 });
     await expect(guesser.locator('#guess-inp')).toBeVisible({ timeout: 15_000 });
     await expect(tv.locator('#tv-cv')).toBeVisible({ timeout: 15_000 });
 
     await drawSquiggle(drawer);
-    const strokeCount = await tv.evaluate(() => H.strokes.length);
-    expect(strokeCount).toBeGreaterThan(0);
+    await expect.poll(() => tv.evaluate(() => H.strokes.length), { timeout: 10_000 }).toBeGreaterThan(0);
     await shot(drawer, 'doodle-05-phone-drawing');
     await shot(tv, 'doodle-06-tv-canvas');
     await shot(guesser, 'doodle-07-phone-guessing');

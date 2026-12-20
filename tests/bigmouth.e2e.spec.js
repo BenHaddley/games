@@ -297,25 +297,23 @@ test('home screen offers the same standardised choices whatever role it remember
     }
 });
 
-// The one-card-per-role rules must NOT apply when the page was opened as a link. The role
-// card is hidden on a ?room= link, so a device remembered as 'tv' has no visible way to
-// change its mind — if the role still disabled cards, the Join card it was sent here to use
-// would be greyed out with the switch nowhere to be seen.
+// A ?room= link makes this device a player, whatever it was last time. The role card is hidden
+// on a link, so a device remembered as 'tv' has no way to change its mind: the Join card it was
+// sent here to use must be live. (The other roles may sit greyed out.)
 test('a remembered role never disables the join flow on a ?room= link', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: PHONE });
     await ctx.addInitScript(() => { try { localStorage.setItem('games-role', 'tv'); } catch (e) {} });
     const p = await ctx.newPage();
     await p.goto('/bigmouth.html?room=ABCD', { waitUntil: 'domcontentloaded' });
 
-    await expect(p.locator('.card.inert'),
-        'nothing may be inert when arriving on a room link').toHaveCount(0);
-    await expect(p.getByRole('button', { name: /Join with your phone/ }),
-        'the join button must be usable even on a device remembered as the TV').toBeEnabled();
-    await expect(p.getByRole('button', { name: /Host & play on this phone/ })).toBeEnabled();
+    const join = p.getByRole('button', { name: /Join with your phone/ });
+    await expect(join, 'the join button must be usable even on a device remembered as the TV').toBeEnabled();
+    await expect(p.locator('.card.inert').filter({ has: join }),
+        'the join card must not be greyed out on a room link').toHaveCount(0);
     await expect(p.locator('button[onclick^="setRole"]'),
         'the role card is hidden on a room link, so nothing may depend on it').toHaveCount(0);
     // and the code from the link is still what the join button will use
-    await expect(p.locator('input[placeholder="4-letter code"]').last()).toHaveValue('ABCD');
+    await expect(p.locator('.card').filter({ has: join }).locator('input[placeholder="4-letter code"]')).toHaveValue('ABCD');
 
     await ctx.close();
 });

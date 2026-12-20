@@ -889,15 +889,18 @@
         localRound = state.round;
         raceSeed = state.raceSeed;
         const me = state.roster?.find(p => p.id === state.self) || { id: state.self, name: 'You', slot: 0, logo: myLogo };
+        // After a refresh the room still has this rescue as this phone last reported it: carry
+        // on from there. (For a race that is only starting, that is a fresh board anyway.)
+        const kept = state.sims?.find(s => s.id === state.self);
         localPilot = {
             id: state.self, name: me.name, slot: me.slot ?? 0, logo: me.logo || myLogo,
-            online: true, forfeit: false, owned: 'local', ack: 0,
-            game: BouncingBabies.create(raceSeed)
+            online: true, forfeit: false, owned: 'local', ack: 0, en: kept?.en || 0,
+            game: kept?.game ? BouncingBabies.unwire(kept.game) : BouncingBabies.create(raceSeed)
         };
         entries = [localPilot];
         phase = 'playing';
         frameWall = performance.now();       // the race starts now, not at the last drawn frame
-        wonPlayed = false;
+        wonPlayed = localPilot.game.phase === 'won';
         soloWave = 0;
         snapshot(localPilot, 'join_race');
     }

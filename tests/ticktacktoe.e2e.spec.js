@@ -24,14 +24,19 @@ async function joinPhone(browser, code, name) {
 // Find whoever is ❌ in the current match and play a scripted board through both
 // phones. `line` is the winning row for ❌ (0,1,2) unless `draw` is asked for.
 async function playMatch(pages, tv, { draw = false } = {}) {
+    // the last match stays on screen for a moment: start on the clean board
+    await expect.poll(() => tv.evaluate(() => App.gameState.board.every(c => c === '')), { timeout: 15_000 }).toBe(true);
     const st = await tv.evaluate(() => ({ x: App.tour.x, o: App.tour.o, names: App.tour.seats.map(s => s.name) }));
     const X = pages[st.names[st.x]], O = pages[st.names[st.o]];
     const moves = draw
         ? [[X, 0], [O, 1], [X, 2], [O, 4], [X, 3], [O, 5], [X, 7], [O, 6], [X, 8]]   // cat's game
         : [[X, 0], [O, 3], [X, 1], [O, 4], [X, 2]];                                   // ❌ takes the top row
     for (const [pg, cell] of moves) {
-        await pg.locator(`.cell[data-index="${cell}"]`).click();
-        await pg.waitForTimeout(160);
+        // tap until the host has it: a tap made before this phone hears it is its turn is ignored
+        await expect.poll(async () => {
+            await pg.locator(`.cell[data-index="${cell}"]`).click();
+            return tv.evaluate(i => App.gameState.board[i], cell);
+        }, { timeout: 15_000, intervals: [200] }).not.toBe('');
     }
     return st;
 }
@@ -76,6 +81,7 @@ test('TV tournament: 4 players, random draw, a champion', async ({ browser }) =>
         await tv.waitForTimeout(3200);              // reveal, then the next match / trophy
     }
 
+    await expect.poll(() => tv.evaluate(() => App.tour.live), { timeout: 15_000 }).toBe(false);
     const champ = await tv.evaluate(() => ({
         live: App.tour.live,
         name: App.tour.champion != null ? App.tour.seats[App.tour.champion].name : null,

@@ -206,8 +206,11 @@ test('a refresh keeps your place in the clue order and your vote counted', async
 
     // Ben's page reloads mid-round
     await ben.reload({ waitUntil: 'load' });
-    await expect.poll(() => tv.evaluate(() =>
-        H.players.filter(p => guestConns[p.id]).length), { timeout: 30_000 }).toBe(3);
+    // wait for the NEW connection: the old one can still look open for a while after a reload
+    await expect.poll(() => tv.evaluate(o => {
+        const p = H.players.find(p => p.name === 'Ben');
+        return p.id !== o && Boolean(guestConns[p.id]);
+    }, oldId), { timeout: 30_000 }).toBe(true);
     const newId = await tv.evaluate(() => H.players.find(p => p.name === 'Ben').id);
     expect(newId, 'a refresh really does mint a new peer id').not.toBe(oldId);
     expect(await tv.evaluate(() => H.players.length), 'he took his old seat').toBe(3);

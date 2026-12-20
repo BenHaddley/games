@@ -33,6 +33,9 @@ body{
     background-attachment: fixed;
 }
 .wrap{ max-width:560px; margin:0 auto; padding:14px 14px 30px; }
+/* on a narrow screen, keep clear of the column of round buttons down the right edge */
+@media (max-width:660px){ .wrap{ padding-right:54px; } }
+.share-room-btns .btn{ white-space:nowrap; padding-inline:6px; }
 .top{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:2px 0 10px; }
 .brand{ font-family:'Archivo Black',sans-serif; font-size:1.5rem; letter-spacing:-.02em; }
 .brand em{ font-style:normal; color:var(--acid); }

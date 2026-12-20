@@ -153,9 +153,12 @@ test('three players, three rounds: the auctioneer keeps to his own schedule', as
     for (const p of [bo, cy]) {
         const raise = p.locator('.bid-btns .btn-p:not([disabled])').first();
         await expect(raise).toBeVisible({ timeout: 20_000 });
+        const before = await tv.evaluate(() => H.bid.price);
         await raise.click();
-        await tv.waitForTimeout(400);
+        // the next paddle goes up only once the room has this one
+        await expect.poll(() => tv.evaluate(() => H.bid.price), { timeout: 10_000 }).toBeGreaterThan(before);
     }
+    await expect(bo.locator('.bid-btns .btn-p'), 'Bo, outbid, is offered the next price').toHaveCount(1, { timeout: 10_000 });
     await tv.screenshot({ path: `${SHOTS}/auction-02-bidding-war.png` });
     await bo.screenshot({ path: `${SHOTS}/auction-03-phone-options.png` });
 
