@@ -96,3 +96,16 @@ test('a phone host can tell whether a screen is watching', () => {
     screen.drop();
     assert.equal(r.host.viewers, 0);
 });
+
+test('a reload takes its own seat back, even while the old link still looks alive', () => {
+    const r = room();
+    const first = r.phone('ann1', 'Ann');
+    const again = r.phone('ann1', 'Ann');          // same tab id, before anything noticed
+    assert.ok(!again.got.some(m => m.type === 'rejected'));
+    assert.deepEqual(r.host.roster().map(s => s.name), ['Ann']);
+    again.say({ type: 'progress' });
+    assert.deepEqual(r.inputs.at(-1), ['ann1', 'progress']);
+    r.inputs.length = 0;
+    first.say({ type: 'progress' });
+    assert.equal(r.host.roster().length, 1, 'and the old page is no second player');
+});

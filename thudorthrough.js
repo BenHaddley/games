@@ -412,6 +412,6 @@
     else if (/^[A-Z]{4}$/.test(watchCode)) {
         const dial = () => { if (typeof Peer === 'function') room.join(watchCode, 'TV', 'viewer'); else setTimeout(dial, 250); };
         dial();
-    }
+    } else room.resume?.(CritterSpecies.myFace());
     requestAnimationFrame(frame);
 })();

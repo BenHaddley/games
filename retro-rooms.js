@@ -108,10 +108,6 @@ const RetroRooms = (() => {
                 if (msg.type !== 'join' || typeof msg.id !== 'string' || !/^[a-z0-9]{3,24}$/i.test(msg.id)) return;
                 prune();
                 const sameDevice = seats.get(msg.id);
-                if (sameDevice && online(sameDevice)) {
-                    conn.send({ type: 'rejected', reason: 'That pilot is already connected.' });
-                    return;
-                }
                 const byName = sameDevice ? null
                     : [...seats.values()].find(s => !s.local && s.name === trimName(msg.name));
                 if (byName) {
@@ -130,7 +126,7 @@ const RetroRooms = (() => {
                     options.onRoster();
                     return;
                 }
-                const reserved = sameDevice;
+                const reserved = sameDevice;   // the id is this tab's own: a reload, even before the old link has gone quiet
                 // a held seat never locks a newcomer out: the longest away makes room
                 if (!reserved && options.accepting() && seats.size >= limit) {
                     const gone = [...seats.values()].filter(s => !online(s)).sort((a, b) => awaySince(a) - awaySince(b))[0];
@@ -212,6 +208,7 @@ const RetroRooms = (() => {
         }
 
         function reset(message) {
+            if (typeof forgetRoom === 'function') forgetRoom();
             joinAttempt++;
             link = null;
             mode = '';
@@ -277,6 +274,8 @@ const RetroRooms = (() => {
                             reset(msg.reason);
                             peer.destroy();
                         } else if (msg?.type === 'view') {
+                            // in: a refresh of this tab walks back here
+                            if (typeof rememberRoom === 'function') rememberRoom(room, mode === 'viewer' ? 'viewer' : 'player');
                             options.notice('');
                             options.onView(msg.view);
                             if (msg.frame) options.onFrame?.(msg.frame);
@@ -289,6 +288,23 @@ const RetroRooms = (() => {
                     if (attempt === joinAttempt) reset('Could not connect to room ' + room + '.');
                 }
             });
+        }
+
+        // After a refresh: back into the room this tab was in, without typing anything.
+        // A link to a different room wins. (A host cannot resume: its game died with the page.)
+        function resume(pilotLogo = '') {
+            if (mode || typeof savedRoom !== 'function') return false;
+            const saved = savedRoom();
+            if (!saved || (saved.role !== 'player' && saved.role !== 'viewer')) return false;
+            const asked = new URLSearchParams(location.search).get('room');
+            const who = savedName();
+            if ((asked && asked.toUpperCase() !== saved.code) || (saved.role === 'player' && !who)) return false;
+            const go = () => {
+                if (typeof Peer !== 'function') setTimeout(go, 250);      // the library is still loading
+                else join(saved.code, who || 'TV', saved.role, pilotLogo);
+            };
+            go();
+            return true;
         }
 
         function qr(element) {
@@ -307,7 +323,7 @@ const RetroRooms = (() => {
             get code() { return room; },
             get viewers() { return viewerConns.size; },
             get selfId() { return (mode === 'host' || mode === 'viewer') ? identity : null; },
-            host, hostAndPlay, join, roster, captain, publish, toViewers, prune, qr,
+            host, hostAndPlay, join, resume, roster, captain, publish, toViewers, prune, qr,
             send(msg) { if (link?.open) link.send(msg); }
         };
     }

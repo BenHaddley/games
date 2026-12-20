@@ -463,7 +463,10 @@
             const tied = first.length > 1 ? first : [];
             const winner = first.length === 1 ? first[0] : null;
             const crowned = row => first.some(t => t.id === row.id);
-            const nobody = !solo && !first.length;
+            // No winner can mean nobody saved any, or just that one player had nobody to beat.
+            const lone = solo || first.length ? null : state.rows.filter(row => row.saved > 0)
+                .sort((a, b) => (a.status === 'forfeit') - (b.status === 'forfeit') || b.saved - a.saved)[0];
+            const nobody = !solo && !first.length && !lone;
             const soloWon = solo && self && self.status === 'won';
             const names = tied.map(row => row.name).join(' and ');
             text('result-score', solo
@@ -477,7 +480,9 @@
                     ? (winner.status === 'won'
                         ? '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' clears wave 5 in ' + clock(winner.time) + ' — ' + winner.saved + ' rescued'
                         : '👑 ' + (winner.logo ? winner.logo + ' ' : '') + winner.name + ' wins — ' + winner.saved + ' rescued · Wave ' + winner.wave)
-                    : 'Nobody saved a single baby!');
+                    : lone
+                        ? (lone.logo ? lone.logo + ' ' : '') + lone.name + ' rescued ' + lone.saved + ' · Wave ' + lone.wave
+                        : 'Nobody saved a single baby!');
             text('result-quip', Object.values(state.quips?.lines || {}).join(' '));
             $('awards').replaceChildren(...BBJokes.awards(state.rows, state.round || 0).map(award => {
                 const item = document.createElement('li');
@@ -504,6 +509,7 @@
                 else if (solo) say(soloWon ? 'Rescue complete — wave 5 cleared!' : 'Rescue over — ' + (self?.saved ?? 0) + ' rescued.');
                 else if (tied.length) say('A dead heat!');
                 else if (nobody) say('Nobody saved a single baby!');
+                else if (lone) say('Rescue over — ' + lone.saved + ' rescued.');
                 else if (winner) say(winner.id === (room.mode === 'host' ? room.selfId : state.self)
                     ? (winner.status === 'won' ? 'You cleared wave 5!' : 'You win — ' + winner.saved + ' rescued!')
                     : winner.name + (winner.status === 'won' ? ' cleared wave 5!' : ' wins with ' + winner.saved + ' rescued!'));
@@ -1359,5 +1365,6 @@
         if (finale) drawEnding(performance.now());
         requestAnimationFrame(frame);
     }
+    if (!simulation && watchParam === null) room.resume?.(myLogo);   // a refreshed phone walks back in
     requestAnimationFrame(frame);
 })();

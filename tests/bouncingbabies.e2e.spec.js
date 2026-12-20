@@ -374,3 +374,20 @@ test('a phone that hosts shows one invite and one roster, not two', async ({ pag
     await expect(page.locator('#brief-roster')).toBeHidden();
     await page.screenshot({ path: 'screenshots/bouncingbabies-host-lobby.png', fullPage: true });
 });
+
+test('a player with nobody to beat is told what they rescued, not that nobody saved any', async ({ page }) => {
+    test.setTimeout(200_000);
+    await page.setViewportSize(PHONE);
+    await page.addInitScript(() => localStorage.setItem('bouncingbabies-intro', 'off'));
+    await page.goto('/bouncingbabies.html');
+    await page.locator('.role-seg button').filter({ hasText: /Host here/ }).click();
+    await page.locator('#pilot').fill('Dad');
+    await page.locator('#host-play-btn').click();
+    await page.locator('#start').click({ timeout: 30_000 });
+    await expect(page.locator('#keys')).toBeVisible({ timeout: 30_000 });
+    // a good score on the board, then leave the net alone until the chances run out
+    await page.evaluate(() => { H.players[0].score = 38; });
+    await expect(page.locator('#results')).toBeVisible({ timeout: 150_000 });
+    await expect(page.locator('#result-score')).toContainText(/Dad rescued \d\d/);
+    await expect(page.locator('#result-score')).not.toContainText('Nobody');
+});
