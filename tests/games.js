@@ -134,7 +134,7 @@ const hostStart = tv => tv.evaluate(() => {
     const phase = () => (typeof H !== 'undefined' && H) ? H.phase : null;
     const captainId = () => { try { return typeof capPlayer === 'function' ? capPlayer()?.id : undefined; } catch (e) { return undefined; } };
     const tried = [];
-    for (const name of ['hostStartGame', 'hostStartRound', 'hostStartAuction', 'hostStartTable']) {
+    for (const name of ['hostStartGame', 'hostStartRound', 'hostStartAuction', 'hostStartTable', 'hostStartCup']) {
         let fn = null;
         try { fn = eval(`typeof ${name} === 'function' ? ${name} : null`); } catch (e) {}
         if (!fn) continue;

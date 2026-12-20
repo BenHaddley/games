@@ -591,6 +591,7 @@ function raceMsgFor(p) {
     const k = H.karts.find(x => x.id === (p && p.id));
     return { type: 'race', track: TRACKS[H.cup % TRACKS.length].name, race: H.cup + 1, races: TRACKS.length,
         laps: LAPS, seconds: RACE_SECS, countdown: Math.round(COUNTDOWN_MS / 1000), ...capt(),
+        started: H.phase === 'race',          // a phone that rejoins mid-race has missed 'go'
         you: k ? { lap: k.lap, pos: 0, speed: 0 } : null };
 }
 function beginSim() {
@@ -853,7 +854,8 @@ function renderLobbyG() {
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${CLASS_ORDER.map(clsChipHTML).join('')}</div>
             <p class="tag" style="margin:8px 0 0">Light turns in tightest, heavy is fastest in a straight line. Locked once the cup starts.</p></div>
         ${canDriveHere() ? `<button class="btn" onclick="guestCtl('start')">Start the cup</button>`
-            : `<div class="wait">Waiting for the captain<span class="dots"></span></div>`}</div>`);
+            : `<div class="wait">Waiting for the captain<span class="dots"></span></div>`}
+        ${typeof shareRoomHTML === 'function' ? shareRoomHTML(D ? D.room : '', joinURL()) : ''}</div>`);
 }
 function renderRacePad() {
     const app = $id('app'), d = D || {}, you = d.you || {};

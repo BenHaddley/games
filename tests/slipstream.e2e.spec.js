@@ -47,6 +47,7 @@ test('TV-first: phones drive, the TV draws, the race is classified', async ({ br
     for (const n of names) phones.push(await joinPhone(browser, code, n));
     await expect(tv.locator('.cxl-chip')).toHaveCount(2, { timeout: 30_000 });
     await shot(tv, 'slipstream-02-tv-lobby');
+    await shot(phones[0], 'slipstream-02-phone-lobby');
 
     // the TV is the screen, not a controller
     expect(await tv.locator('.pad .key').count(), 'the TV has no driving pad').toBe(0);
@@ -173,4 +174,27 @@ test('the simulation plays a whole cup to a podium', async ({ page }) => {
     expect(state.podium, 'a podium is on screen').toBeGreaterThan(0);
 
     expect(errors, 'no console/page errors during a full simulated cup').toEqual([]);
+});
+
+test('a phone that rejoins mid-race gets the race, not a countdown that never ends', async ({ browser }) => {
+    const tv = await browser.newPage({ viewport: TV });
+    await tv.goto('/slipstream.html');
+    await tv.getByRole('button', { name: /Put the track on this TV/ }).click();
+    await expect(tv.locator('.cxl-code')).toBeVisible({ timeout: 30_000 });
+    const code = await tv.evaluate(() => roomCode);
+    const ann = await joinPhone(browser, code, 'Ann');
+    await ann.getByRole('button', { name: /Start the cup/ }).click({ timeout: 30_000 });
+    await expect(ann.locator('.hud')).toBeVisible({ timeout: 40_000 });
+
+    await ann.reload();
+    await expect.poll(() => ann.evaluate(() => (typeof ui === 'string' ? ui : '')), { timeout: 5_000 }).toBeTruthy();
+    if (!await ann.locator('.pad').isVisible()) {
+        const join = ann.getByRole('button', { name: /Join with your phone/ });
+        if (await join.isVisible()) await join.click();
+    }
+    await expect(ann.locator('.hud')).toBeVisible({ timeout: 30_000 });
+    await expect(ann.locator('.count')).toHaveCount(0);
+    await expect.poll(() => tv.evaluate(() => H.players.length)).toBe(1);
+    await tv.close();
+    await ann.close();
 });
