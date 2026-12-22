@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Cinderhall</title>
+    <style>
+        :root { color-scheme: dark; --ember: #ff7a2a; --gold: #ffd36b; --ink: #12080a; --cream: #fff1dc; --muted: #d9b9a0; --line: rgba(255,200,150,.28); }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { margin: 0; height: 100%; background: #0b0504; color: var(--cream); font-family: 'Trebuchet MS', system-ui, sans-serif; overflow: hidden; }
+        #stage { position: fixed; inset: 0; }
+        #stage canvas { display: block; width: 100%; height: 100%; }
+
+        /* the menu, over a slow ember glow */
+        #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; text-align: center; overflow: auto;
+            background: radial-gradient(120% 90% at 50% 110%, #5b1d0a 0%, #1c0a07 45%, #0b0504 80%); }
+        #menu > h1 { margin-top: auto !important; } #menu > .back { margin-bottom: auto; }
+        #marquee { width: min(100%, 30rem); aspect-ratio: 16 / 9; border-radius: 16px; border: 2px solid var(--line); background: #0b0504; box-shadow: 0 0 40px rgba(255,110,30,.25); margin: 4px 0 8px; }
+        #marquee[hidden] { display: none; }
+        #home { display: flex; flex-direction: column; align-items: center; } .invited .panel { order: -1; }
+        @media (max-width: 700px) { #menu { padding-right: 62px; } }
+        #menu h1 { margin: 0; font: 900 clamp(2.6rem, 9vw, 5.4rem)/1 Impact, 'Arial Black', sans-serif; letter-spacing: .04em; text-transform: uppercase;
+            background: linear-gradient(180deg, var(--gold), var(--ember) 55%, #8d1a05); -webkit-background-clip: text; background-clip: text; color: transparent;
+            filter: drop-shadow(0 4px 0 #2a0c05) drop-shadow(0 0 22px rgba(255,110,30,.45)); }
+        .tag { margin: 0; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-size: .78rem; }
+        .blurb { max-width: 34rem; margin: 0; line-height: 1.5; color: var(--cream); }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 4px; }
+        .btn { font: 900 1.05rem 'Trebuchet MS', system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #2a0c05; background: linear-gradient(180deg, #ffe08a, #ff9a3a);
+            border: 3px solid #2a0c05; border-radius: 12px; padding: 14px 22px; cursor: pointer; box-shadow: 0 5px 0 #7d2a0a; text-decoration: none; }
+        .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #7d2a0a; }
+        .btn.ghost { color: var(--cream); background: rgba(255,255,255,.08); border-color: var(--line); box-shadow: none; }
+        .btn[disabled] { opacity: .45; cursor: not-allowed; }
+        #vr-status { min-height: 1.3em; margin: 0; color: var(--muted); font-size: .9rem; }
+        .help { display: grid; grid-template-columns: auto auto; gap: 6px 18px; text-align: left; max-width: 34rem; font-size: .92rem; padding: 14px 18px;
+            border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.28); }
+        .help b { color: var(--gold); }
+        .help h2 { grid-column: 1 / -1; margin: 0 0 2px; font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+        .back { color: var(--muted); font-size: .85rem; }
+
+        /* the desktop HUD (in VR the same facts ride on your wrist) */
+        #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+        #cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; opacity: .85; }
+        #cross::before, #cross::after { content: ''; position: absolute; background: #ffe9b8; box-shadow: 0 0 4px #000; }
+        #cross::before { left: 10px; top: 0; width: 2px; height: 22px; } #cross::after { top: 10px; left: 0; height: 2px; width: 22px; }
+        #bar { position: absolute; left: 18px; bottom: 18px; width: min(46vw, 280px); }
+        #bar .row { display: flex; justify-content: space-between; font-weight: 900; font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 2px 4px #000; margin-bottom: 4px; }
+        #hp { height: 14px; border: 2px solid #1c0a07; border-radius: 8px; background: #2a0f0a; overflow: hidden; }
+        #hp i { display: block; height: 100%; width: 100%; background: linear-gradient(180deg, #7dff9a, #1fae4a); transition: width .15s; }
+        #stats { position: absolute; right: 18px; bottom: 18px; text-align: right; font-weight: 900; text-shadow: 0 2px 4px #000; font-size: .95rem; }
+        #stats small { display: block; color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; }
+        #hurt { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(255,20,10,.65)); opacity: 0; transition: opacity .25s; }
+        #banner { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); text-align: center; pointer-events: none; text-shadow: 0 3px 8px #000; }
+        #banner b { display: block; font: 900 clamp(1.6rem, 5vw, 3rem) Impact, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+        #banner span { font-weight: 800; color: var(--cream); }
+        #tip { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); color: var(--muted); font-weight: 800; font-size: .85rem; pointer-events: none; text-shadow: 0 2px 4px #000; }
+        body.vrpreview #game-controls, body.vrpreview .audio-togs { display: none !important; }
+        .audio-togs { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 95; }
+        #game-controls { z-index: 95; }
+        #game-controls button.off { opacity: .34; filter: grayscale(1); }
+        #demo-tag { position: fixed; left: 14px; top: 12px; padding: 6px 12px; border-radius: 99px; background: rgba(0,0,0,.55); border: 1px solid var(--line); font-weight: 900; letter-spacing: .1em; font-size: .75rem; text-transform: uppercase; }
+        #demo-tag a { color: var(--gold); margin-left: 8px; }
+        #tvhud { position: fixed; inset: 0; pointer-events: none; z-index: 20; font-weight: 900; text-shadow: 0 2px 6px #000; }
+        #tv-clock { position: absolute; top: 2.2vmin; left: 50%; transform: translateX(-50%); font: 900 5vmin Impact, sans-serif; letter-spacing: .08em; padding: .4vmin 2vmin; background: rgba(0,0,0,.5); border-radius: 2vmin; }
+        #tv-board { position: absolute; top: 2.2vmin; right: 2.2vmin; margin: 0; padding: 0; list-style: none; min-width: 24vmin; display: grid; gap: .8vmin; }
+        #tv-board li { display: flex; align-items: center; gap: 1.4vmin; padding: 1vmin 1.8vmin; font-size: 2.8vmin; background: rgba(0,0,0,.55); border-radius: 1.4vmin; border-left: 1vmin solid var(--c); }
+        #tv-board li b { margin-left: auto; font-size: 3.4vmin; color: var(--gold); } #tv-board li.dead { opacity: .45; }
+        #tv-feed { position: absolute; left: 2.2vmin; bottom: 2.2vmin; font-size: 2.6vmin; display: grid; gap: .6vmin; }
+        #tv-feed span { background: rgba(0,0,0,.55); padding: .6vmin 1.4vmin; border-radius: 1vmin; width: max-content; }
+        #tv-banner { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); text-align: center; font: 900 9vmin Impact, sans-serif; color: var(--gold); line-height: 1.1; }
+        #tv-banner small { display: block; font: 800 3vmin 'Trebuchet MS', sans-serif; color: var(--cream); }
+        #tv-follow { position: absolute; left: 50%; bottom: 2.2vmin; transform: translateX(-50%); font-size: 2.6vmin; color: var(--cream); background: rgba(0,0,0,.5); padding: .6vmin 2vmin; border-radius: 99px; }
+        #lobby.tv .qr { width: min(34vmin, 300px); height: min(34vmin, 300px); } #lobby.tv #room-code { font-size: min(14vmin, 7rem); }
+        #lobby.tv #roster { grid-template-columns: repeat(2, minmax(14rem, 1fr)); font-size: 1.2rem; }
+        .panel { margin: 12px auto 4px; padding: 14px 16px; max-width: 34rem; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.28); }
+        .panel h2 { margin: 0 0 4px; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+        .sub { margin: 4px 0 10px; color: var(--muted); font-size: .9rem; }
+        .note { min-height: 1.2em; margin: 6px 0 0; color: var(--muted); font-size: .88rem; }
+        .field { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; font-weight: 800; color: var(--muted); }
+        input { font: 800 1rem 'Trebuchet MS', system-ui, sans-serif; color: var(--cream); background: rgba(255,255,255,.08); border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+        input.code { width: 5.5em; text-align: center; letter-spacing: .25em; text-transform: uppercase; }
+        .or { color: var(--muted); font-weight: 800; align-self: center; }
+        .btn.small { font-size: .85rem; padding: 8px 14px; box-shadow: 0 3px 0 #7d2a0a; }
+        .btn.ghost.small { box-shadow: none; }
+        .btn.on { outline: 3px solid var(--gold); }
+        #lobby { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        #room-code { font: 900 clamp(2.6rem, 11vw, 4.6rem)/1 Impact, sans-serif; letter-spacing: .18em; color: var(--gold); text-shadow: 0 3px 0 #2a0c05; }
+        .qr { width: 150px; height: 150px; background: #fff; padding: 6px; border-radius: 10px; } .qr svg { width: 100%; height: 100%; }
+        #roster { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 14rem; text-align: left; }
+        #roster li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0,0,0,.28); font-weight: 800; }
+        #roster i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; } #roster small { color: var(--muted); font-weight: 700; }
+        #menu-btn { position: absolute; left: 14px; top: 12px; pointer-events: auto; font: 800 .8rem 'Trebuchet MS', sans-serif; color: var(--cream); background: rgba(0,0,0,.5); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+        #touch { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+        #touch .zone { position: absolute; bottom: 0; top: 18%; width: 50%; pointer-events: auto; touch-action: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 54px; text-align: center; line-height: 1.5; font-size: .7rem; color: rgba(255,255,255,.22); font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+        #touch #t-move { left: 0; } #touch #t-look { right: 0; }
+        .ripple { position: absolute; width: 80px; height: 80px; margin: -40px 0 0 -40px; border-radius: 50%; border: 3px solid rgba(255,220,160,.8); pointer-events: none; animation: ripple .35s ease-out forwards; }
+        @keyframes ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+        .stick { position: absolute; width: 118px; height: 118px; margin: -59px 0 0 -59px; border-radius: 50%; border: 3px solid rgba(255,220,160,.6); background: rgba(255,120,40,.18); pointer-events: none; }
+        .stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255,200,120,.75); box-shadow: 0 0 14px rgba(255,140,50,.7); }
+        #t-gyro-row { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+        #t-gyro-row button { font: 800 .8rem 'Trebuchet MS', sans-serif; color: var(--cream); background: rgba(0,0,0,.55); border: 1px solid var(--line); border-radius: 99px; padding: 9px 14px; touch-action: manipulation; }
+        #t-gyro-row button.on { border-color: var(--gold); color: var(--gold); }
+        @media (prefers-reduced-motion: reduce) { #hp i, #hurt { transition: none; } }
+    </style>
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js" } }</script>
+</head>
+<body>
+    <div id="stage"></div>
+
+    <main id="menu">
+        <h1>Cinderhall</h1>
+        <p class="tag">A VR shooter · two pistols · one haunted fortress</p>
+
+        <div id="home">
+            <canvas id="marquee" width="480" height="270" aria-hidden="true"></canvas>
+            <p class="blurb">Something woke the old fortress. Fight through three halls to the Furnace King with a pistol in each hand. Or hunt your friends in Slayer.</p>
+            <div class="actions">
+                <button class="btn" id="enter-vr" disabled>🥽 Play in VR</button>
+                <button class="btn ghost" id="play-desktop">🖥 Play on this screen</button>
+                <a class="btn ghost" id="demo-link" href="?mode=demo">👁 Watch a demo</a>
+            </div>
+            <p id="vr-status">Looking for a headset…</p>
+
+            <section class="panel">
+                <h2>Slayer · multiplayer</h2>
+                <p class="sub">Everyone in one arena, everyone hunting everyone. First to 10 kills wins. VR and screen players can mix.</p>
+                <label class="field">Your name <input id="name" data-save-name maxlength="16" placeholder="Slayer" autocomplete="off"></label>
+                <div class="actions">
+                    <button class="btn" id="tv-btn">📺 Host on this big screen</button>
+                    <button class="btn ghost" id="host-btn">Host &amp; play here</button>
+                    <span class="or">or join</span>
+                    <input id="join-code" class="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+                    <button class="btn ghost" id="join-btn">Join</button>
+                </div>
+                <p id="notice" class="note"></p>
+            </section>
+
+            <div class="help">
+                <h2>In VR (Quest and friends)</h2>
+                <span><b>Left stick</b></span><span>walk (forward, back, sideways)</span>
+                <span><b>Right stick</b></span><span>turn around · click it to switch snap and smooth turning</span>
+                <span><b>Triggers</b></span><span>each one fires the pistol in that hand</span>
+                <span><b>Your body</b></span><span>lean and duck to dodge fireballs, and aim by pointing</span>
+                <h2>On a computer</h2>
+                <span><b>WASD or arrow keys</b></span><span>walk</span>
+                <span><b>Mouse or trackpad</b></span><span>click the game once, then move to look · click fires the left pistol, right click (two-finger tap) the right</span>
+                <span><b>Keys</b></span><span>Space fires both pistols · Q the left · E the right</span>
+                <h2>Game pad or phone</h2>
+                <span><b>Pad</b></span><span>left stick walks, right stick looks, the triggers and bumpers fire</span>
+                <span><b>Touch</b></span><span>left thumb walks, right thumb looks, two fire buttons</span>
+            </div>
+        </div>
+
+        <div id="lobby" hidden>
+            <p class="tag">Slayer room</p>
+            <div id="room-code">----</div>
+            <div id="qr" class="qr" hidden></div>
+            <button class="btn ghost small" id="copy-link">🔗 Copy invite link</button>
+            <ul id="roster"></ul>
+            <p id="lobby-status" class="note"></p>
+            <div class="actions" id="lobby-enter">
+                <button class="btn" id="lobby-desktop">🖥 Enter the arena on this screen</button>
+                <button class="btn" id="lobby-vr" disabled>🥽 Enter the arena in VR</button>
+            </div>
+            <p class="sub" id="enter-hint">Enter to take your place. The match starts when the captain presses Start.</p>
+            <div id="host-only" hidden>
+                <p class="sub">Bots to fill the room</p>
+                <div id="bots" class="actions"><button class="btn ghost small" data-n="0">None</button><button class="btn ghost small" data-n="1">1</button><button class="btn ghost small" data-n="2">2</button><button class="btn ghost small" data-n="3">3</button></div>
+                <button class="btn" id="start-btn">▶ Start the match for everyone</button>
+            </div>
+            <p id="guest-only" class="sub" hidden>The host starts the match.</p>
+            <button class="btn ghost small" id="leave-btn">Leave the room</button>
+        </div>
+        <a class="back" href="index.html">← all games</a>
+    </main>
+
+    <div id="demo-tag" hidden>Demo — a bot is playing <a href="cinderhall.html">Play it yourself</a></div>
+
+    <div id="hud" hidden>
+        <div id="hurt"></div>
+        <div id="cross"></div>
+        <div id="bar"><div class="row"><span id="hud-level">Level 1</span><span id="hud-hp">100</span></div><div id="hp"><i></i></div></div>
+        <div id="stats"><small id="hud-goal">Find the Ember Key</small><span id="hud-score">0</span></div>
+        <div id="tip" hidden>Click the screen to aim with the mouse</div>
+        <button id="menu-btn" title="Back to the menu">☰ Menu</button>
+    </div>
+    <div id="touch" hidden>
+        <div id="t-move" class="zone"><span>tap: left pistol<br>drag: walk</span></div>
+        <div id="t-look" class="zone"><span>tap: right pistol<br>drag: turn</span></div>
+        <div id="stick-l" class="stick" hidden><i></i></div>
+        <div id="stick-r" class="stick" hidden><i></i></div>
+        <div id="t-gyro-row"><button id="t-gyro">📱 Gyro: off</button><button id="t-recenter" hidden title="Face forward">⟲</button></div>
+    </div>
+    <div id="banner" hidden></div>
+    <div id="tvhud" hidden>
+        <div id="tv-clock">5:00</div>
+        <ol id="tv-board"></ol>
+        <div id="tv-feed"></div>
+        <div id="tv-banner" hidden></div>
+        <div id="tv-follow"></div>
+    </div>
+
+    <div class="audio-togs">
+        <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
+        <button id="tog-sfx" title="Sound effects on/off" onclick="toggleSfx()">🔊</button>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="common.js?v=20261220-e1f3327"></script>
+    <script src="p2p.js?v=20261220-e1f3327"></script>
+    <script src="ambient.js?v=20261220-e1f3327"></script>
+    <script src="retro-rooms.js?v=12"></script>
+    <script src="cinderhall-play.js?v=1"></script>
+    <script src="cinderhall-slayer.js?v=1"></script>
+    <script>
+        // Audio flags and the dark pad that ambient.js plays. (The game itself is the module below.)
+        const AMBIENT_CHORDS = [[110, 165, 196], [98, 147, 185], [87, 131, 175], [104, 156, 208]];
+        let musicOn = true, sfxOn = true;
+        try { musicOn = localStorage.getItem('cinderhall-music') !== '0'; sfxOn = localStorage.getItem('cinderhall-sfx') !== '0'; } catch (_) {}
+        function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('cinderhall-music', musicOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-music').classList.toggle('off', !musicOn); if (musicOn) startPad(); else stopPad(); }
+        function toggleSfx() { sfxOn = !sfxOn; try { localStorage.setItem('cinderhall-sfx', sfxOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-sfx').classList.toggle('off', !sfxOn); }
+        if (!musicOn) document.getElementById('tog-music').classList.add('off');
+        if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
+    </script>
+    <script type="module" src="cinderhall.js?v=1"></script>
+</body>
+</html>

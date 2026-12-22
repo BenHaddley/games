@@ -605,6 +605,33 @@ cast and one host, and follow Bouncing Babies' shape (`retro-rooms.js` rooms, `?
 - These pages have no `#app`, so `tests/games.js` marks them `noApp` (skipped by
   `phone-host-room`, still in the connection battery); each has its own e2e spec.
 
+## Cinderhall (WebXR)
+
+A VR corridor shooter, original (inspired by 1990s corridor shooters; see `cinderhallplan.md`). Files:
+`cinderhall.html`, `cinderhall.js` (module: WebXR, input, sound, loop, room), `cinderhall-art.js` (module: all
+the drawing), `cinderhall-play.js` (campaign rules, pure, global `Cinderhall`), `cinderhall-slayer.js` (match
+rules, pure, global `Slayer`). **Three.js 0.160.1 loads from jsDelivr via an import map** — a new runtime
+dependency on the same footing as PeerJS; nothing is vendored, and there are no art or audio files.
+
+- **No headset in the test rig, but there is an emulated one.** The VR controllers are read in exactly one place,
+  `C.readPads(sources, prev)` (xr-standard layout: trigger = button 0, thumbstick click = 3, stick = axes 2/3).
+  `tests/cinderhall.e2e.spec.js` feeds it fake sources through `window.cinderhall.setPads()` (mapping, snap
+  turning, per-hand firing). `tests/cinderhall-xr.e2e.spec.js` goes further: Meta's **IWER** (dev dependency `iwer`,
+  MIT; installed with `forceInstall: true` because Chromium has its own `navigator.xr`) emulates a Quest 3 with
+  two Touch controllers, so the **real** session start, controller wiring, head pose, sticks, triggers and the
+  direction the pistols point all run. What is **still unproven** is anything about real hardware: how the barrel
+  angle feels, comfort, and frame rate on a Quest. `?mode=vrpreview` draws a side-by-side stand-in headset (no
+  WebXR at all) for looking at the VR layout on a laptop.
+- **Mouse:** left click fires the *left* pistol, right click the right. (It was written backwards once.) A trackpad has one real button, so **Space fires both, Q the left, E the right** too; the arrow keys walk like WASD, and the mouse/trackpad is what looks (it was tried the other way, arrows turning, and judged worse).
+- **The rig:** the camera lives in a "dolly". In VR walking/turning move the dolly, never the camera; turning pivots
+  around the head. Pistols are children of the controller's target-ray object (VR) or the camera (screen).
+- **Slayer netcode:** the host owns the match (`Slayer.newMatch`); each device owns its own body and sends poses; a
+  shot is **claimed by the shooter** (`Slayer.claim`) and checked by the host. Don't move hit detection to the host
+  without lag compensation — a shot has to land where the shooter saw the target. Rooms are `retro-rooms.js`:
+  `hostAndPlay` (device), `host` (big screen; first player in is captain), `join(..., 'viewer')` / `?tv=CODE`.
+- **Balance:** `node sim/cinderhall.js` plays the campaign with a bot (`--acc 0.25` for a poor shot).
+- `?mode=demo` is the attract mode (a bot plays); it is the card's simulation button.
+
 ## Plump Trek specifics
 
 `plumptrek.html` is the only board game: a generated path of nodes with explicit links
