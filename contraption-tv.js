@@ -3,13 +3,13 @@
 // and hands; events become stamps and news flashes.
 const ContraptionTV = (() => {
     const PICK = list => list[Math.floor(Math.random() * list.length)];
-    const THING = { pipes: 'PIPES', levers: 'LEVERS', glyphs: 'SYMBOLS', cuckoo: 'CUCKOO' };
+    const thing = kind => (typeof Contraption !== 'undefined' ? Contraption : require('./contraption-play.js')).THINGS[kind];
     // { stamp, news, shake, colour } for one event. Nothing here says what was right or wrong.
     function headline(ev, who) {
         switch (ev.type) {
             case 'jump': return { stamp: `JUMP ${ev.jump + 1}!`, news: PICK([`${who} insists this has all been tested`, 'Neighbours report a loud whooshing', 'Kettle reported missing from the machine']), colour: '#9fd4ff' };
-            case 'fixed': return { stamp: `${THING[ev.kind]} FIXED!`, news: ev.took < 20 ? PICK([`Only ${ev.took} seconds! Suspiciously good`, `${who} claims it was "obvious"`]) : PICK([`Peace restored after ${ev.took} seconds of shouting`, 'Crew agree that they meant that all along']), colour: '#6dff9a' };
-            case 'strike': return { stamp: ev.left ? PICK(['KABOOM!', 'OOPS!', 'NOT THAT ONE!', 'CLANG!']) : 'UH OH…', news: PICK([`${who} "definitely heard someone say that"`, 'Crew deny everything', 'Smoke is perfectly normal, says nobody', `Something fell off ${THING[ev.kind].toLowerCase()} and will not be found`]), shake: 1, colour: '#ff6a5a' };
+            case 'fixed': return { stamp: `${thing(ev.kind)} FIXED!`, news: ev.took < 20 ? PICK([`Only ${ev.took} seconds! Suspiciously good`, `${who} claims it was "obvious"`]) : PICK([`Peace restored after ${ev.took} seconds of shouting`, 'Crew agree that they meant that all along']), colour: '#6dff9a' };
+            case 'strike': return { stamp: ev.left ? PICK(['KABOOM!', 'OOPS!', 'NOT THAT ONE!', 'CLANG!']) : 'UH OH…', news: PICK([`${who} "definitely heard someone say that"`, 'Crew deny everything', 'Smoke is perfectly normal, says nobody', `Something fell off ${thing(ev.kind).toLowerCase()} and will not be found`]), shake: 1, colour: '#ff6a5a' };
             case 'hurry': return { stamp: `${ev.secs} SECONDS!`, news: ev.secs === 10 ? 'EVERYBODY TALK AT ONCE' : PICK(['Pressure rising. So are voices', 'The kettle is screaming']), shake: ev.secs < 60 ? .4 : 0, colour: '#ffd36b' };
             case 'dino': return { stamp: 'DINOSAURS!', news: ev.why === 'strikes' ? 'Time machine lands in somebody’s lunch hour' : 'Out of steam, into the Jurassic', shake: 1.4, colour: '#ff9a3a' };
             case 'away': return { stamp: 'WE’RE OFF!', news: 'Passengers cheer. Dinosaurs disappointed', colour: '#6dff9a' };

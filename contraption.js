@@ -12,7 +12,7 @@
     let view = null, frame = null;               // what this device has been told
     let operator = null, operatorName = '';      // host only
     let cabin = null, cabinLoading = null, inside = false, vrOK = false;
-    let tv = null, tvPose = null, seen = 0, lastPublish = 0, lastTick = performance.now(), botT = 0, lastKey = '';
+    let tv = null, tvPose = null, seen = 0, lastPublish = 0, lastTick = performance.now(), botT = 0, lastKey = '', shownKind = '';     // which fault's pages a crew phone is showing; '' is all
 
     const isHost = () => !!game && !!room && (room.mode === 'host' || room.mode === 'tv');
     const isBig = () => !!room && (room.mode === 'tv' || room.mode === 'viewer');
@@ -69,7 +69,7 @@
     }
     function roster() {
         if (!room || (room.mode !== 'host' && room.mode !== 'tv')) return;
-        if (!game) { game = C.newGame(Math.random() * 1e9); if (room.mode === 'host') { operator = room.selfId; operatorName = myName(); } }
+        if (!game) { game = C.newGame(Math.random() * 1e9); game.blots = blotsWanted(); if (room.mode === 'host') { operator = room.selfId; operatorName = myName(); } }
         const rows = room.roster();
         // a phone that came back with a new id is found again by its name
         const mine = rows.find(r => r.id === operator) || rows.find(r => r.name === operatorName);
@@ -81,8 +81,16 @@
         const row = room.roster().find(r => r.id === id);
         if (msg.type === 'claim') claim(id, row?.name);
         else if (msg.type === 'go' && (captain || id === operator)) go();
+        else if (msg.type === 'blots' && (captain || id === operator)) setBlots(!!msg.on);
         else if (msg.type === 'press' && id === operator) pressed(String(msg.id));
         else if (msg.type === 'pose' && id === operator) { tvPose = msg.pose; room.toViewers({ pose: msg.pose }); }
+    }
+    // torn-out words, on unless this host last switched them off; only changed between voyages
+    function blotsWanted() { try { return localStorage.getItem('contraption-blots') !== '0'; } catch (_) { return true; } }
+    function setBlots(on) {
+        if (!game || (game.phase !== 'lobby' && game.phase !== 'home')) return;
+        game.blots = on; try { localStorage.setItem('contraption-blots', on ? '1' : '0'); } catch (_) {}
+        publish();
     }
     // the operator's seat changes hands between voyages, or when its owner has gone
     function claim(id, name) {
@@ -149,9 +157,7 @@
         const move = C.nextMove(game);
         if (!move || botT < 1.3) return;
         botT = 0;
-        const wrong = move.startsWith('pipes:') && Math.random() < .2;
-        const id = wrong ? 'pipes:' + (Number(move.slice(6)) + 1) % 5 : move;
-        cabin?.press(id);
+        cabin?.press((Math.random() < .08 && C.wrongMove(game)) || move);     // even robots blunder
     }
 
     // ── pressing things ─────────────────────────────────────────────────────
@@ -161,7 +167,7 @@
         else room.send(id === 'depart' ? { type: 'go' } : { type: 'press', id });
     }
     async function loadCabin() {
-        cabinLoading ||= import('./contraption-3d.js?v=1').then(m => {
+        cabinLoading ||= import('./contraption-3d.js?v=2').then(m => {
             cabin = m.createCabin($('cabin'), { onControl, onTick: tick, onPress: () => note(420, .04, 'square', .08), onSession: on => { if (!on && !DEMO) { inside = false; lastKey = ''; show(); } } });
             return cabin;
         });
@@ -193,13 +199,17 @@
         if (!cabin || !view || !amOperator() || !frame?.machine) return;
         const open = frame.machine.find(f => !f.fixed)?.kind;
         const waiting = view.phase === 'lobby' || view.phase === 'home';
-        cabin.update({ key: view.phase + view.jump + JSON.stringify(frame.machine.map(f => [f.kind, f.pipes || f.knobs || f.buttons || f.roof])),
+        cabin.update({ key: view.phase + view.jump + frame.machine.map(f => f.kind + f.id).join(),
             phase: view.phase, time: view.time, faults: frame.machine, sign: signLines(), canDepart: waiting,
             notes: solo && !DEMO ? (frame.sheets || []).filter(c => c.kind === open) : null });
     }
+    // a little map for a card: lit stars with one ringed, or the safe stones across the marsh
+    const grid = ({ n, on, ring }) => `<svg class="map" viewBox="0 0 ${n * 40} ${n * 40}" role="img" aria-label="Safe or lit squares: ${on.map(c => `row ${Math.floor(c / n) + 1} column ${c % n + 1}`).join(', ')}${ring == null ? '' : `. Ringed: row ${Math.floor(ring / n) + 1} column ${ring % n + 1}`}">`
+        + Array.from({ length: n * n }, (_, c) => `<rect x="${c % n * 40 + 2}" y="${Math.floor(c / n) * 40 + 2}" width="36" height="36" rx="7" class="${on.includes(c) ? 'on' : ''}"/>`
+            + (c === ring ? `<circle cx="${c % n * 40 + 20}" cy="${Math.floor(c / n) * 40 + 20}" r="14"/>` : '')).join('') + '</svg>';
     const glyph = name => `<svg viewBox="0 0 100 100" role="img" aria-label="${name}"><path d="${C.GLYPHS[name]}"/></svg>`;
     function cardHTML(c) {
-        return `<article class="card ${c.kind}"><h3>${esc(c.title)}</h3>${c.lines.map(l => `<p>${esc(l)}</p>`).join('')}${c.glyphs ? `<div class="glyphs">${c.glyphs.map(glyph).join('')}</div>` : ''}</article>`;
+        return `<article class="card ${c.kind}"><h3>${esc(c.title)}</h3>${c.lines.map(l => `<p>${esc(l)}</p>`).join('')}${c.glyphs ? `<div class="glyphs">${c.glyphs.map(glyph).join('')}</div>` : ''}${c.grid ? grid(c.grid) : ''}</article>`;
     }
     const strikes = n => Array.from({ length: C.STRIKES }, (_, i) => `<i class="${i < n ? 'on' : ''}">✖</i>`).join('');
     function awardsHTML(list) { return `<h2>The ship’s log</h2><ul>${list.map(([a, b]) => `<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ul>`; }
@@ -230,18 +240,29 @@
             $('claim-btn').hidden = big || op || !(waiting || s.phase === 'home');
             $('enter-btns').hidden = !op; $('enter-vr').hidden = !vrOK;
             $('start-btn').hidden = !(mayStart && ready && (waiting || s.phase === 'home'));
+            // whoever may start the voyage (or the screen hosting it) may set this; everybody sees it
+            const maySet = mayStart || room.mode === 'tv';
+            $('blots-btn').textContent = '✂️ Torn-out words: ' + (s.blots ? 'ON' : 'OFF');
+            $('blots-btn').disabled = !maySet;
+            $('blots-btn').setAttribute('aria-pressed', String(!!s.blots));
         }
         if (screen === 'crew') {
             $('crew-top').innerHTML = `<b>${s.phase === 'jump' ? `Jump ${s.jump + 1}/${s.jumps}` : 'The Contraption'}</b><time class="${s.time < 30 ? 'hot' : ''}">${s.phase === 'jump' ? clock(s.time) : ''}</time><span class="strikes">${strikes(s.strikes)}</span>`;
-            const lamps = s.faults.map(f => `<span class="${f.fixed ? 'done' : ''}">${f.fixed ? '✅' : '⚠️'} ${C.NAMES[f.kind]}</span>`).join('');
+            // a new jump brings new faults: back to every page
+            if (s.phase !== 'jump' || !s.faults.some(f => f.kind === shownKind)) shownKind = '';
+            const tab = (kind, text, done) => `<button type="button" data-kind="${kind}" class="${done ? 'done' : ''}${kind === shownKind ? ' on' : ''}" aria-pressed="${kind === shownKind}">${text}</button>`;
+            const lamps = tab('', 'All pages') + s.faults.map(f => tab(f.kind, `${f.fixed ? '✅' : '⚠️'} ${C.NAMES[f.kind]}`, f.fixed)).join('');
             setHTML($('lamps'), s.phase === 'jump' ? lamps : '');
-            const sheets = frame?.sheets || [];
+            const all = frame?.sheets || [];
+            // torn scraps stay whatever is picked: the blot they fill may be on anybody's page
+            const sheets = shownKind ? all.filter(c => c.kind === shownKind || c.kind === 'scrap') : all;
+            const none = shownKind && !all.some(c => c.kind === shownKind) ? `<p class="tip">You hold no pages for ${esc(C.NAMES[shownKind].replace('The ', 'the '))}. Ask the others.</p>` : '';
             const banner = s.phase === 'dino' ? `<h2 class="big">🦖 DINOSAURS!</h2><p>Same jump again in a moment. New faults, new pages.</p>`
                 : s.phase === 'between' ? `<h2 class="big">⏳ Away you go!</h2><p>Fresh pages are coming.</p>`
                 : s.phase === 'home' ? awardsHTML(s.awards || []) + (s.captain === myId() ? '<button class="btn" data-go>Travel again</button>' : '') + '<button class="btn ghost" data-claim>I’ll work the machine</button>'
                 : '';
             const stolen = s.phase === 'jump' && !s.crew.some(c => c.id === s.operator && c.online) ? '<button class="btn" data-claim>The operator has gone. Take over!</button>' : '';
-            const html = banner || stolen + `<p class="tip">You can’t see the machine. Ask ${esc(s.opName)} what they see.</p>` + sheets.map(cardHTML).join('');
+            const html = banner || stolen + `<p class="tip">You can’t see the machine. Ask ${esc(s.opName)} what they see.</p>` + none + sheets.map(cardHTML).join('');
             if (html !== lastKey) { lastKey = html; setHTML($('pages'), html); }
         }
         if (screen === 'cabin') {
@@ -283,6 +304,7 @@
     // ── the menu ────────────────────────────────────────────────────────────
     function practise(vr) {
         unlock(); solo = true; game = C.newGame(Number(params.get('seed')) || Math.random() * 1e9);
+        game.bag = (params.get('puzzles') || '').split(',').filter(k => C.KINDS.includes(k));      // for trying particular ones
         C.start(game); inside = true; publish(); enter(vr);
     }
     function leave() { if (typeof forgetRoom === 'function') forgetRoom(); location.href = location.pathname; }
@@ -298,9 +320,15 @@
     $('start-btn').addEventListener('click', () => { if (isHost()) go(); else room.send({ type: 'go' }); });
     const claimMe = () => { if (isHost()) claim(myId(), myName()); else room.send({ type: 'claim' }); };
     $('claim-btn').addEventListener('click', claimMe);
+    $('blots-btn').addEventListener('click', () => { if (isHost()) setBlots(!game.blots); else room.send({ type: 'blots', on: !view.blots }); });
     $('pages').addEventListener('click', e => {
         if (e.target.closest('[data-claim]')) claimMe();
         else if (e.target.closest('[data-go]')) { if (isHost()) go(); else room.send({ type: 'go' }); }
+    });
+    $('lamps').addEventListener('click', e => {
+        const tab = e.target.closest('[data-kind]'); if (!tab) return;
+        shownKind = tab.dataset.kind === shownKind ? '' : tab.dataset.kind;      // tap again for everything
+        show(); scrollTo(0, 0);
     });
     $('leave-btn').addEventListener('click', leave);
     $('quit-btn').addEventListener('click', () => { if (solo) leave(); else { cabin?.endVR(); inside = false; lastKey = ''; show(); } });
@@ -322,6 +350,6 @@
     window.contraption = {
         get game() { return game; }, get view() { return view; }, get frame() { return frame; }, get room() { return room; },
         get cabin() { return cabin; }, get tv() { return tv; }, publish,
-        next: () => game ? C.nextMove(game) : null
+        next: () => game ? C.nextMove(game) : null, wrong: () => game ? C.wrongMove(game) : null
     };
 })();

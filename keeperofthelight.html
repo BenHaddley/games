@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Keeper of the Light</title>
+    <link rel="stylesheet" href="vrparty.css?v=1">
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js" } }</script>
+</head>
+<body data-screen="menu">
+    <div id="app"></div>
+    <div class="audio-togs">
+        <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
+        <button id="tog-sfx" title="Sound effects on/off" onclick="toggleSfx()">🔊</button>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="common.js?v=20261223-de5c0c7"></script>
+    <script src="p2p.js?v=20261223-de5c0c7"></script>
+    <script src="ambient.js?v=20261223-de5c0c7"></script>
+    <script src="retro-rooms.js?v=12"></script>
+    <script src="vrparty-base.js?v=1"></script>
+    <script src="keeper-play.js?v=1"></script>
+    <script src="vrparty.js?v=3"></script>
+    <script>
+        const AMBIENT_CHORDS = [[98, 147, 196], [87, 131, 175], [110, 165, 220], [82, 123, 165]];
+        let musicOn = true, sfxOn = true;
+        try { musicOn = localStorage.getItem('keeper-music') !== '0'; sfxOn = localStorage.getItem('keeper-sfx') !== '0'; } catch (_) {}
+        function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('keeper-music', musicOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-music').classList.toggle('off', !musicOn); if (musicOn) startPad(); else stopPad(); }
+        function toggleSfx() { sfxOn = !sfxOn; try { localStorage.setItem('keeper-sfx', sfxOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-sfx').classList.toggle('off', !sfxOn); }
+        if (!musicOn) document.getElementById('tog-music').classList.add('off');
+        if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
+
+        VRParty.run({
+            rules: Keeper, prefix: 'KEEPER-', title: 'Keeper of the Light', star: 'keeper', crew: 'skipper', starEmoji: '🔦', crewEmoji: '⛵',
+            blurb: 'A storm, a lighthouse and a sea full of rocks. The keeper swings the great lamp; everyone else steers a boat that can only see what the lamp lights. Bring them home.',
+            kickoff: 'Every boat for the harbour', wonText: 'ALL SAFE!', lostText: 'THE STORM WINS', awardsTitle: 'The harbour log',
+            set: './keeper-3d.js?v=3', rate: 100, quietInput: true,
+            score: v => `⚓ ${v.home} of ${v.goal}`,
+            hint: v => v.monster ? 'Keep the light on the beast!' : 'Look where you want the light',
+            aim: stage => stage.aimAt(-.2) && (p => ({ x: p.x / 2.6, z: p.z / 2.6 }))(stage.aimAt(-.2)),
+            news: ev => ({ saved: ['SAFE HARBOUR!', `${ev.name} is home: ${ev.home} of ${ev.goal}`], rocks: ['CRUNCH!', `${ev.name} has found a rock`], gulp: ['GULP!', `The sea monster has eaten ${ev.name}'s boat`], frozen: ['CAUGHT IT!', 'The beast hates the light'], horn: ['TOOOOT!', `${ev.name} would like some light, please`] })[ev.type],
+            sound: (ev, k) => {
+                if (ev.type === 'horn') { k.note(150, .5, 'sawtooth', .2); k.note(188, .5, 'sawtooth', .16); }
+                if (ev.type === 'saved') k.tune([523, 659, 880], .09);
+                if (ev.type === 'rocks') k.note(160, .45, 'square', .25, 0, 50);
+                if (ev.type === 'gulp') k.note(90, .9, 'sawtooth', .35, 0, 40);
+                if (ev.type === 'frozen' && k.speaker) k.note(700, .2, 'sine', .15, 0, 1100);
+            },
+            phone: {
+                build(el, tools) {
+                    el.innerHTML = '<canvas width="600" height="330" aria-label="The sea, where the light falls"></canvas><p id="k-tip"></p><div class="row"><div class="pad" aria-label="Steer"><i></i></div><button class="btn round" id="k-horn">📯 Me! Me!</button></div>';
+                    const pad = el.querySelector('.pad'), knob = pad.firstElementChild;
+                    let id = null;
+                    el.steer = { dx: 0, dz: 0 };
+                    const move = e => {
+                        if (e.pointerId !== id) return;
+                        const r = pad.getBoundingClientRect(), R = r.width / 2;
+                        let x = (e.clientX - r.left - R) / (R * .6), y = (e.clientY - r.top - R) / (R * .6);
+                        const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+                        el.steer = { dx: x, dz: y }; knob.style.transform = `translate(${x * R * .55}px, ${y * R * .55}px)`;
+                    };
+                    pad.addEventListener('pointerdown', e => { id = e.pointerId; try { pad.setPointerCapture(id); } catch (_) {} move(e); });
+                    pad.addEventListener('pointermove', move);
+                    const up = e => { if (e.pointerId !== id) return; id = null; el.steer = { dx: 0, dz: 0 }; knob.style.transform = ''; };
+                    pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+                    el.querySelector('#k-horn').addEventListener('pointerdown', () => tools().send({ horn: true }));
+                },
+                update(el, t) {
+                    el.querySelector('#k-tip').textContent = t.player?.down ? 'Sunk! A new boat is on its way…' : 'Steer for the green harbour. Shout for light!';
+                },
+                frame(el, t, now) {
+                    if (now - (el.sent || 0) > 130) { el.sent = now; t.send({ dx: +el.steer.dx.toFixed(2), dz: +el.steer.dz.toFixed(2) }); }
+                    const c = el.querySelector('canvas'), g = c.getContext('2d'), v = t.view;
+                    const X = x => 300 + x * 290, Y = z => 310 + z * 290;
+                    const disc = (p, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(X(p.x), Y(p.z), r * 290, 0, 7); g.fill(); };
+                    g.fillStyle = '#050a18'; g.fillRect(0, 0, 600, 330);
+                    disc(v.beam, Keeper.BEAM, '#4a5a7a');
+                    for (const p of v.players) if (p.id === t.id && !p.down) disc(p, Keeper.LAMP, 'rgba(255,220,150,.22)');
+                    for (const o of v.rocks) disc(o, o.r, '#b8b2c4');
+                    if (v.monster) { disc(v.monster, .05, '#3fbf7a'); disc({ x: v.monster.x - .015, z: v.monster.z - .015 }, .011, '#ffe34a'); disc({ x: v.monster.x + .015, z: v.monster.z - .015 }, .011, '#ffe34a'); }
+                    g.strokeStyle = '#6dff9a'; g.lineWidth = 6; g.beginPath(); g.arc(X(0), Y(0), Keeper.HARBOUR * 290, Math.PI, 0); g.stroke();
+                    g.textAlign = 'center'; g.font = '900 17px Trebuchet MS, sans-serif';
+                    for (const p of v.players) {
+                        const self = p.id === t.id, colour = ['#ff7a6a', '#6fb6f0', '#8fe27a', '#ffd34a', '#d79bff', '#ff9ad0'][p.seat % 6];
+                        if (p.down) continue;
+                        disc(p, self ? .032 : .022, colour);
+                        if (self) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(X(p.x), Y(p.z), 17, 0, 7); g.stroke(); }
+                        g.fillStyle = colour; g.fillText(self ? 'YOU' : p.name, X(p.x), Y(p.z) - 21);
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

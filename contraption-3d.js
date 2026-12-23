@@ -172,7 +172,7 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
                     s.g.add(key); control('glyphs:' + i, key, .23, .23);
                     return key;
                 });
-            } else {
+            } else if (f.kind === 'cuckoo') {
                 const roof = mesh(new THREE.ConeGeometry(.16, .11, 4), mat(hex(f.roof)), 0, .24, -.01); roof.rotation.y = Math.PI / 4; roof.scale.z = .5;
                 s.g.add(roof, box(.2, .15, .06, mat(WOOD), 0, .11, -.01), cyl(.035, .01, mat(0x120c0c), 0, .12, .025));
                 const bird = new THREE.Group(); bird.position.set(0, .12, .045);
@@ -186,9 +186,37 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
                 const cord = new THREE.Group(); cord.position.set(0, -.22, .03);
                 cord.add(box(.24, .09, .05, mat(BRASS))); const t = label('PULL', .16, .05); t.position.z = .03; cord.add(t);
                 s.g.add(cord); control('cuckoo:cord', cord, .42, .12); p.cord = cord;
-            }
+            } else makeFace(s, p, f);
         }
         layout();
+    }
+
+    // the other faults are flat: painted blocks and a painted screen, laid out by the fault itself
+    function makeFace(s, p, f) {
+        const P = C.MORE[f.kind], plan = P.layout(f);
+        p.painted = [];
+        const painted = (w, h, paint) => { const art = canvasPanel(w, h, Math.round(w * 1400), Math.round(h * 1400)); p.painted.push({ art, paint }); return art.mesh; };
+        for (const b of plan.buttons) {
+            const g = new THREE.Group(); g.position.set(b.x, b.y, 0);
+            const face = painted(b.w, b.h, (art, s, t) => P.face(art.g, art.w, art.h, s, b.what)); face.position.z = .024;
+            g.add(box(b.w, b.h, .044, mat(IRON)), face); s.g.add(g);
+            control(f.kind + ':' + b.what, g, b.w + .012, b.h + .012);
+        }
+        if (plan.screen) {
+            const { x, y, w, h } = plan.screen, face = painted(w, h, (art, s, t) => P.screen(art.g, art.w, art.h, s, t));
+            face.position.set(x, y, .005); s.g.add(face);
+        }
+    }
+    // repainted only when what they show has changed
+    function repaint(t) {
+        for (const f of state?.faults || []) {
+            const P = C.MORE[f.kind], p = parts[f.kind];
+            if (!P || !p?.painted) continue;
+            const key = JSON.stringify(f) + (P.tick ? P.tick(f, t) : '');
+            if (key === p.key) continue;
+            p.key = key;
+            for (const { art, paint } of p.painted) { art.g.clearRect(0, 0, art.w, art.h); paint(art, f, t); art.refresh(); }
+        }
     }
 
     // the manual on a board beside you, for one person practising
@@ -212,6 +240,14 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
                 card.glyphs.forEach((name, i) => { g.save(); g.translate(16 + i * 58, y); g.scale(.5, .5); g.strokeStyle = '#1c1220'; g.lineWidth = 8; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(C.GLYPHS[name])); g.restore(); });
                 y += 58;
             } else for (const l of card.lines) wrap(l, '700 21px Trebuchet MS, sans-serif', '#1c1220', 25);
+            if (card.grid) {
+                const { n, on, ring } = card.grid, k = 72 / n;
+                for (let c = 0; c < n * n; c++) {
+                    g.fillStyle = on.includes(c) ? '#1c1220' : '#cdbb8e'; g.fillRect(16 + c % n * k, y + Math.floor(c / n) * k, k - 3, k - 3);
+                    if (c === ring) { g.strokeStyle = '#e5484d'; g.lineWidth = 4; g.beginPath(); g.arc(16 + c % n * k + k / 2 - 1, y + Math.floor(c / n) * k + k / 2 - 1, k * .34, 0, 7); g.stroke(); }
+                }
+                y += 78;
+            }
             y += 8;
         }
         notes.refresh();
@@ -243,7 +279,14 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     const shown = o => { for (let n = o; n; n = n.parent) if (!n.visible) return false; return true; };
     const reachable = () => [...controls.values()].filter(c => shown(c.obj));
     const ray = new THREE.Raycaster(), tmp = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), centre = new THREE.Vector3();
-    function direct() { const h = ray.intersectObjects(reachable().map(c => c.hit), false)[0]; return h ? h.object.userData.control : null; }
+    function direct() {
+        let best = null, near = Infinity;
+        for (const { object } of ray.intersectObjects(reachable().map(c => c.hit), false)) {
+            const a = object.getWorldPosition(centre).sub(ray.ray.origin).angleTo(ray.ray.direction);
+            if (a < near) { near = a; best = object.userData.control; }
+        }
+        return best;
+    }
     const SNAP = 8 * Math.PI / 180, HOLD = 11 * Math.PI / 180;
     // what a pointing hand means: whatever the ray is on; failing that, what it is nearly on
     function pointed(origin, dir, held) {
@@ -398,6 +441,7 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         for (const [id, left] of pressed) { const o = controls.get(id)?.obj; if (o) o.scale.setScalar(left > dt ? .86 : 1); if (left > dt) pressed.set(id, left - dt); else pressed.delete(id); }
         if (parts.levers) for (const a of parts.levers.arms) a.rotation.x += ((a.userData.target ?? 0) - a.rotation.x) * Math.min(1, dt * 14);
         onTick();
+        repaint(t);
         if (song > 0 && parts.cuckoo) { song -= dt; const k = (songLength - song) / .55; parts.cuckoo.bird.position.z = .045 + (song > 0 ? Math.max(0, Math.sin((k % 1) * Math.PI)) * .09 : 0); }
         const p = parts.pipes;
         if (p) {

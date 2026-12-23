@@ -714,7 +714,9 @@ and the source pack is gitignored, not in the repo. See `plumptrekplan.md`.
 
 ## The Contraption (WebXR)
 
-`contraptionplan.md` has the design. **The big screen must never show the machine** (the crew can see it):
+`contraptionplan.md` has the design. There are fourteen kinds of fault; ten are self-contained in
+`contraption-puzzles.js` (`make`/`press`/`see`/`cards`/`solve`/`wrong`/`layout`/paint), and `see` must never
+return anything that gives the answer away. **The big screen must never show the machine** (the crew can see it):
 `C.status()` is public, `C.machine()` goes only to the operator, `C.manual()` only to crew; a unit test
 checks it. **Interaction must stay forgiving** (the player asked): invisible touch areas far bigger than
 the picture, snap aiming with hysteresis, any button, a cooldown; `tests/contraption-xr.e2e.spec.js` aims
@@ -726,3 +728,10 @@ off-centre on purpose. New controls need their own touch area that does not over
 own slams**, counting the warning from when it heard (the host waits, then judges silent phones) — don't
 move hit detection to the host. The giant's aim snaps to cups and critters; any button or a slap of the
 table works. `node --test unit/giantspantry.test.js`; the critter art is `kaboomcritters-art.js`, read only.
+
+## The vrparty games
+
+Keeper of the Light, Short-Order Shambles and The Reluctant Orchestra share `vrparty.js` / `vrparty-3d.js`
+/ `vrparty-base.js` / `vrparty.css` (see `vrpartyplan.md`): a change there touches all three. Pages hold only
+the config and phone screen. Keep the easy-touch rule. Secrets (orders, who the wrecker is) go only through
+`secret(g, id)`; `view()` is public. `?v=` tags are bumped by hand.

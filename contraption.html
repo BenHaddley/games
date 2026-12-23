@@ -36,7 +36,7 @@
         #cabin-hud { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-weight: 900; text-shadow: 0 2px 5px #000; pointer-events: none; }
         #quit-btn { position: absolute; left: 12px; top: 12px; font-size: .8rem; padding: 8px 12px; min-height: 40px; }
         #practice { flex: none; height: 30vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px; padding: 8px 8px 40px; }
-        #practice .card { width: min(20rem, 100%); } #practice .card p { font-size: .9rem; }
+        #practice .card { width: min(20rem, 100%); } #practice .card p { font-size: .9rem; } #practice .card .map { width: 5rem; margin-top: 4px; }
         #log { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30rem, 92vw); background: rgba(20,10,24,.94); border: 2px solid var(--gold); border-radius: 16px; padding: 14px; pointer-events: none; }
         #log ul, #pages ul, #tv-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; }
         li b { display: block; color: var(--gold); }
@@ -45,16 +45,21 @@
 
         /* the crew's manual */
         #crew { padding: 0 58px 40px 12px; max-width: 37rem; margin: 0 auto; }
-        #crew-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 62px 4px 8px; background: #140d18; }
+        #crew-head { position: sticky; top: 0; z-index: 5; padding-bottom: 6px; background: #140d18; }
+        #crew-top { display: flex; align-items: center; gap: 14px; padding: 62px 4px 8px; }
         #crew-top time { font: 900 2rem Impact, sans-serif; color: var(--gold); margin-left: auto; } time.hot, #tv-clock.hot { color: #ff6a5a !important; }
         .strikes i { font-style: normal; opacity: .2; margin-left: 2px; } .strikes i.on { opacity: 1; color: #ff5a4a; }
         #lamps, #tv-lamps { display: flex; flex-wrap: wrap; gap: 6px; } #lamps span, #tv-lamps span { padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line); font-size: .82rem; font-weight: 800; }
         #lamps .done, #tv-lamps .done { background: #1d5a34; }
+        /* on a phone each fault is a button that shows only its pages */
+        #lamps button { min-height: 40px; padding: 6px 12px; border-radius: 99px; border: 2px solid var(--line); background: transparent; color: inherit; font: 800 .85rem inherit; font-family: inherit; }
+        #lamps button.done { background: #1d5a34; } #lamps button.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
         #pages { display: grid; gap: 10px; margin-top: 10px; text-align: center; } #pages .tip { color: var(--muted); margin: 0; }
         .card { text-align: left; background: #f3e6c4; color: #1c1220; border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 0 #8a764a; }
         .card h3 { margin: 0 0 4px; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: #8a2f1a; }
         .card p { margin: 4px 0; font-size: 1.08rem; line-height: 1.35; font-weight: 700; }
         .card.scrap { transform: rotate(-1.2deg); background: #e9d7a6; border: 2px dashed #8a6a2c; }
+        .card .map { display: block; width: min(9rem, 60%); margin: 8px auto 2px; } .map rect { fill: #cdbb8e; } .map rect.on { fill: #1c1220; } .map circle { fill: none; stroke: #e5484d; stroke-width: 5; }
         .glyphs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .glyphs svg { width: 38px; height: 38px; fill: none; stroke: #1c1220; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
         h2.big { font: 900 2.4rem Impact, sans-serif; color: var(--gold); margin: 12px 0 0; }
 
@@ -119,6 +124,8 @@
             <button class="btn ghost" id="enter-screen">🖥 Step inside on this screen</button>
         </div>
         <button class="btn" id="start-btn" hidden>▶ Depart</button>
+        <button class="btn ghost" id="blots-btn" title="With two or more readers, some words are missing from the pages and are on somebody else’s scrap">✂️ Torn-out words: ON</button>
+        <p class="note">Missing words are on another reader’s scrap. Needs two or more readers.</p>
         <button class="btn ghost" id="leave-btn">Leave</button>
     </section>
 
@@ -131,8 +138,10 @@
     </section>
 
     <section id="crew" hidden>
-        <div id="crew-top"></div>
-        <div id="lamps"></div>
+        <div id="crew-head">
+            <div id="crew-top"></div>
+            <div id="lamps"></div>
+        </div>
         <div id="pages"></div>
     </section>
 
@@ -155,8 +164,9 @@
     <script src="p2p.js?v=20261223-de5c0c7"></script>
     <script src="ambient.js?v=20261223-de5c0c7"></script>
     <script src="retro-rooms.js?v=12"></script>
-    <script src="contraption-play.js?v=1"></script>
-    <script src="contraption-tv.js?v=1"></script>
+    <script src="contraption-puzzles.js?v=2"></script>
+    <script src="contraption-play.js?v=3"></script>
+    <script src="contraption-tv.js?v=2"></script>
     <script>
         // Audio flags and the slow pad that ambient.js plays.
         const AMBIENT_CHORDS = [[147, 220, 277], [131, 196, 247], [117, 175, 233], [131, 208, 262]];
@@ -167,6 +177,6 @@
         if (!musicOn) document.getElementById('tog-music').classList.add('off');
         if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
     </script>
-    <script src="contraption.js?v=1"></script>
+    <script src="contraption.js?v=4"></script>
 </body>
 </html>

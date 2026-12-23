@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>The Reluctant Orchestra</title>
+    <link rel="stylesheet" href="vrparty.css?v=1">
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js" } }</script>
+</head>
+<body data-screen="menu">
+    <div id="app"></div>
+    <div class="audio-togs">
+        <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
+        <button id="tog-sfx" title="Sound effects on/off" onclick="toggleSfx()">🔊</button>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="common.js?v=20261223-de5c0c7"></script>
+    <script src="p2p.js?v=20261223-de5c0c7"></script>
+    <script src="ambient.js?v=20261223-de5c0c7"></script>
+    <script src="retro-rooms.js?v=12"></script>
+    <script src="vrparty-base.js?v=1"></script>
+    <script src="orchestra-play.js?v=1"></script>
+    <script src="vrparty.js?v=3"></script>
+    <script>
+        const AMBIENT_CHORDS = [[131, 165, 196]];
+        let musicOn = true, sfxOn = true;
+        try { musicOn = localStorage.getItem('orchestra-music') !== '0'; sfxOn = localStorage.getItem('orchestra-sfx') !== '0'; } catch (_) {}
+        function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('orchestra-music', musicOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-music').classList.toggle('off', !musicOn); if (musicOn) startPad(); else stopPad(); }
+        function toggleSfx() { sfxOn = !sfxOn; try { localStorage.setItem('orchestra-sfx', sfxOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-sfx').classList.toggle('off', !sfxOn); }
+        if (!musicOn) document.getElementById('tog-music').classList.add('off');
+        if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
+
+        VRParty.run({
+            rules: Orchestra, prefix: 'ORCHESTRA-', title: 'The Reluctant Orchestra', star: 'conductor', crew: 'musician', starEmoji: '🪄', crewEmoji: '🎺', pad: false,
+            blurb: 'The conductor points musicians in and out, following the score. Each musician taps along on their phone. And one of you is secretly playing a tune of your own.',
+            kickoff: 'The concert begins', wonText: 'STANDING OVATION!', lostText: 'THEY WANT REFUNDS', awardsTitle: 'The morning papers',
+            set: './orchestra-3d.js?v=2',
+            score: v => `👏 ${v.applause} of ${v.goal}`,
+            hint: v => v.hunting && !v.caught ? 'Cue the score. Glare at the wrecker' : 'Point at a stand to cue or hush',
+            news: ev => ({ cue: ['ENTER!', `${ev.name} joins in`], caught: ['CAUGHT YOU!', `${ev.name} was wrecking it on purpose`], wrongly: ['HOW DARE YOU!', `${ev.name} is deeply offended`], escaped: ['THE SHAME!', `${ev.name} wrecked it and got away`] })[ev.type],
+            sound: (ev, k) => {
+                if (!k.speaker) return;
+                // an original little tune; each chair plays its own harmony of it
+                const TUNE = [392, 440, 494, 587, 523, 494, 440, 330, 392, 440, 494, 392, 330, 370, 392, 392], CHAIR = [1, .5, .75, .25, 2, .125], VOICE = ['sine', 'sawtooth', 'square', 'triangle', 'sine', 'square'];
+                if (ev.type === 'note') { const f = TUNE[ev.pitch] * CHAIR[ev.seat % 6]; if (ev.odd) { k.note(f * 1.09, .5, 'sawtooth', .16); k.note(f * 1.41, .4, 'square', .07, .06); } else k.note(f, .5, VOICE[ev.seat % 6], ev.seat === 1 || ev.seat % 6 === 2 ? .09 : .2); }
+                if (ev.type === 'fluff') k.note(110, .12, 'square', .08);
+                if (ev.type === 'caught') k.tune([523, 784, 1047], .08);
+                if (ev.type === 'wrongly') k.tune([294, 277], .25);
+            },
+            phone: {
+                build(el, tools) {
+                    el.innerHTML = '<p id="o-tip"></p><canvas width="600" height="180" aria-label="Your notes"></canvas><div class="row"><button class="btn round" id="o-tap">♪ PLAY</button><button class="btn ghost round" id="o-odd" hidden>😈 My own tune</button></div><p class="secret" hidden></p>';
+                    el.notes = []; el.next = 0; el.n = 0; el.flash = 0;
+                    el.querySelector('#o-tap').addEventListener('pointerdown', e => {
+                        e.preventDefault();
+                        const now = performance.now(), hit = el.notes.find(n => !n.done && Math.abs(n.at - now) < 190);
+                        if (!hit) return;
+                        hit.done = 'good'; el.flash = now; tools().send({ note: 'good', pitch: hit.pitch });
+                    });
+                    el.querySelector('#o-odd').addEventListener('pointerdown', e => {
+                        e.preventDefault();
+                        const now = performance.now();
+                        if (now - (el.odd || 0) < 1500) return;
+                        el.odd = now; tools().send({ note: 'odd', pitch: el.n % 16 });
+                    });
+                },
+                update(el, t) {
+                    const me = t.me || {};
+                    el.querySelector('#o-tip').textContent = me.cued ? 'You’re on! Tap as each note reaches the line.' : 'Rest. Watch the conductor.';
+                    el.querySelector('#o-tap').disabled = !me.cued;
+                    const odd = el.querySelector('#o-odd'), secret = el.querySelector('.secret');
+                    odd.hidden = !me.saboteur || me.caught; secret.hidden = !me.saboteur;
+                    if (me.saboteur) secret.textContent = me.caught ? 'Rumbled! Behave yourself now.' : `SECRET: play your own tune ${me.need} times without being caught. So far: ${me.odd}. Keep this to yourself!`;
+                },
+                // each phone keeps its own beat, so the network never makes you late
+                frame(el, t, now) {
+                    const BEAT = 750, LEAD = 2000;
+                    if (!t.me?.cued) { el.notes = []; el.next = 0; }
+                    else {
+                        if (!el.next) el.next = now + LEAD;
+                        while (el.next < now + LEAD) { if (el.n % 6 !== 5) el.notes.push({ at: el.next, pitch: el.n % 16 }); el.n++; el.next += BEAT; }
+                        for (const n of el.notes) if (!n.done && now - n.at > 190) { n.done = 'bad'; t.send({ note: 'bad', pitch: n.pitch }); }
+                        el.notes = el.notes.filter(n => now - n.at < 500);
+                    }
+                    const g = el.querySelector('canvas').getContext('2d');
+                    g.fillStyle = '#f3e6c4'; g.fillRect(0, 0, 600, 180);
+                    g.fillStyle = '#8a764a'; for (let i = 0; i < 5; i++) g.fillRect(0, 50 + i * 20, 600, 2);
+                    g.fillStyle = now - el.flash < 140 ? '#2f9a43' : '#c8321e'; g.fillRect(96, 20, 8, 140);
+                    for (const n of el.notes) {
+                        const x = 100 + (n.at - now) / LEAD * 500, y = 130 - (n.pitch % 5) * 20;
+                        g.fillStyle = n.done === 'good' ? '#2f9a43' : n.done === 'bad' ? '#b0a080' : '#1c1220';
+                        g.beginPath(); g.ellipse(x, y, 17, 13, -.3, 0, 7); g.fill(); g.fillRect(x + 13, y - 56, 5, 56);
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

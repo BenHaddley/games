@@ -34,13 +34,12 @@ test('the manual alone gives the answer to every puzzle', () => {
 
 test('three strikes means dinosaurs, then the same jump with new faults', () => {
     const g = C.newGame(7); C.start(g);
-    const wrong = () => { const f = g.faults[0]; if (f.kind === 'pipes') return 'pipes:' + (f.answer + 1) % 5; if (f.kind === 'glyphs') return 'glyphs:' + [0, 1, 2, 3].find(i => i !== f.answer[f.done.length] && !f.done.includes(i));
-        if (f.kind === 'levers') return 'levers:cord'; return 'cuckoo:cord'; };
+    const wrong = () => C.wrongMove(g);
     const before = g.time;
     C.act(g, wrong()); assert.equal(g.strikes, 1); assert.equal(g.time, before - C.PENALTY);
-    C.act(g, wrong()); C.act(g, wrong());
+    C.act(g, wrong()); const last = wrong(); C.act(g, last);
     assert.equal(g.phase, 'dino');
-    assert.equal(C.act(g, wrong()), false, 'nothing can be pressed among the dinosaurs');
+    assert.equal(C.act(g, last), false, 'nothing can be pressed among the dinosaurs');
     C.step(g, C.DINO_SECS + 1);
     assert.equal(g.phase, 'jump'); assert.equal(g.jump, 0); assert.equal(g.strikes, 0);
 });
@@ -92,4 +91,79 @@ test('the highlights have something to say about every kind of event', () => {
     const all = [{ type: 'jump', jump: 0 }, { type: 'fixed', kind: 'pipes', took: 5 }, { type: 'strike', kind: 'glyphs', left: 2 }, { type: 'hurry', secs: 30 }, { type: 'dino', why: 'strikes' }, { type: 'away' }, { type: 'home' }];
     for (const ev of all) { const h = TV.headline(ev, 'Sam'); assert.ok(h.stamp && h.news, ev.type); }
     assert.ok(C.awards(g, 'Sam').length >= 4);
+});
+
+const KINDS = C.KINDS;
+// a voyage whose faults are the ones asked for
+const only = (seed, kinds) => { const g = C.newGame(seed); g.bag = kinds.slice(); C.start(g); return g; };
+
+test('there are fourteen kinds of fault, and a voyage does not repeat one', () => {
+    assert.equal(KINDS.length, 14);
+    for (let seed = 1; seed <= 50; seed++) {
+        const g = C.newGame(seed); C.start(g); const seen = [];
+        let jump = -1;
+        for (let n = 0; g.phase !== 'home' && n < 600; n++) {
+            if (g.phase === 'jump' && g.jump !== jump) { jump = g.jump; seen.push(...g.faults.map(f => f.kind)); }
+            const m = C.nextMove(g); if (m) assert.ok(C.act(g, m), m); C.step(g, 1);
+        }
+        assert.equal(new Set(seen).size, 9, seen.join());
+    }
+    const met = new Set();
+    for (let seed = 1; seed <= 60; seed++) { const g = C.newGame(seed); C.start(g); g.faults.forEach(f => met.add(f.kind)); }
+    assert.equal(met.size, KINDS.length, 'every kind turns up');
+});
+
+test('every kind can be solved, can be got wrong, and has pages to read', () => {
+    for (const kind of KINDS) for (let seed = 1; seed <= 150; seed++) {
+        const g = only(seed, [kind, kind === 'pipes' ? 'levers' : 'pipes']), f = g.faults.find(x => x.kind === kind);
+        assert.ok(C.cards(g).filter(c => c.kind === kind).length >= 3, kind);
+        const before = JSON.stringify(f);
+        assert.equal(C.act(g, kind + ':nonsense'), false);
+        assert.equal(JSON.stringify(f), before, kind);
+        for (let n = 0; !f.fixed && n < 30; n++) { const m = C.nextMove({ ...g, faults: [f] }); assert.ok(C.act(g, m), kind + ' seed ' + seed + ' ' + m); }
+        assert.ok(f.fixed, kind + ' seed ' + seed);
+        assert.equal(g.strikes, 0, kind);
+        const again = only(seed, [kind, kind === 'pipes' ? 'levers' : 'pipes']);
+        again.faults = again.faults.filter(x => x.kind === kind);
+        const wrong = C.wrongMove(again);
+        if (wrong) { C.act(again, wrong); assert.equal(again.strikes, 1, kind + ' ' + wrong); }
+    }
+});
+
+test('the new faults have one answer, the one the pages give', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+        const g = only(seed, Object.keys(C.MORE).slice(0, 2));
+        const make = kind => only(seed, [kind, 'pipes']).faults.find(f => f.kind === kind);
+        const stars = make('stars'); assert.equal(stars.list.filter(c => c.on.join() === stars.on.join()).length, 1);
+        const signal = make('signal'); assert.equal(signal.list.filter(c => c.code === signal.code).length, 1);
+        const tickets = make('tickets'); assert.equal(tickets.list.filter(c => c.word === tickets.word).length, 1);
+        const who = make('stowaway');
+        assert.equal(who.folk.filter(p => ['hat', 'scarf', 'specs', 'tash'].every(k => p[k] === who.clue[k])).length, 1);
+        const marsh = make('marsh'); assert.ok(marsh.safe.includes(marsh.at) && marsh.safe.includes(marsh.goal) && marsh.at !== marsh.goal);
+        const ballast = make('ballast'); assert.ok(ballast.target > 0 && C.nextMove({ ...g, faults: [ballast] }) !== 'ballast:cord', 'not balanced to start with');
+    }
+});
+
+test('the controls of each new fault fit its panel without touching', () => {
+    for (const [kind, P] of Object.entries(C.MORE)) for (let seed = 1; seed <= 20; seed++) {
+        const f = only(seed, [kind, 'pipes']).faults.find(x => x.kind === kind);
+        const boxes = P.layout(P.see(f)).buttons;
+        for (const b of boxes) assert.ok(Math.abs(b.x) + b.w / 2 <= .28 && Math.abs(b.y) + b.h / 2 <= .34 && b.w >= .11 && b.h >= .1, kind + ' ' + b.what);
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 - 1e-9 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 - 1e-9, kind + ': ' + a.what + ' overlaps ' + b.what)));
+    }
+});
+
+test('torn-out words can be switched off', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+        const g = C.newGame(seed); g.blots = false; C.start(g); g.jump = 2; g.phase = 'lobby'; C.start(g);
+        assert.ok(C.manual(g, 4).flat().every(c => c.kind !== 'scrap' && c.lines.every(l => !l.includes('▓'))));
+    }
+    assert.equal(C.status(C.newGame(1)).blots, true, 'on unless somebody says');
+});
+
+test('the copycat pages never tell you to copy', () => {
+    for (let seed = 1; seed <= 500; seed++) {
+        const f = only(seed, ['copycat', 'pipes']).faults.find(x => x.kind === 'copycat');
+        for (const [badge, row] of Object.entries(f.table)) for (const [from, to] of Object.entries(row)) assert.notEqual(to, from, `seed ${seed} ${badge} ${from}`);
+    }
 });

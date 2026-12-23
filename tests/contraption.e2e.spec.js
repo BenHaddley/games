@@ -63,19 +63,35 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
     await tv.screenshot({ path: 'screenshots/contraption-tv-lobby.png' });
     await op.locator('#claim-btn').click();
     await expect(op.locator('#enter-screen')).toBeVisible();
+    await op.locator('#blots-btn').click();
+    await expect(ann.locator('#blots-btn')).toContainText('OFF');
+    await expect(tv.locator('#blots-btn')).toContainText('OFF');
+    await op.locator('#blots-btn').click();
+    await expect(ann.locator('#blots-btn')).toContainText('ON');
     await op.locator('#enter-screen').click();
+    // torn-out words: the captain or operator switches it, everyone sees it
+    await expect(ben.locator('#blots-btn')).toBeDisabled();
+    await op.screenshot({ path: 'screenshots/contraption-lobby-switch.png' });
     await tap(op, 'depart');
     await expect(ann.locator('#pages .card').first()).toBeVisible({ timeout: 15_000 });
     await expect(ben.locator('#pages .card').first()).toBeVisible();
     await ann.screenshot({ path: 'screenshots/contraption-manual.png' });
+    // tapping a fault's name shows only its pages (and any torn scraps); tapping again shows all
+    const pages = () => ann.locator('#pages .card:not(.scrap)').count();
+    const every = await pages(), kind = await tv.evaluate(() => window.contraption.game.faults[0].kind);
+    const held = await ann.locator(`#pages .card.${kind}`).count();
+    await ann.locator(`#lamps [data-kind="${kind}"]`).click();
+    await expect.poll(pages).toBe(held);
+    await ann.screenshot({ path: 'screenshots/contraption-manual-one.png' });
+    await ann.locator(`#lamps [data-kind="${kind}"]`).click();
+    await expect.poll(pages).toBe(every);
     await op.screenshot({ path: 'screenshots/contraption-cabin.png' });
     expect(await tv.evaluate(() => window.contraption.frame), 'no machine on the big screen').toBeNull();
     expect(await ann.evaluate(() => window.contraption.frame.machine), 'nor on a crew phone').toBeUndefined();
     expect(await op.evaluate(() => window.contraption.frame.sheets), 'and no manual in the machine').toBeUndefined();
 
     // a mistake reaches everybody
-    const wrong = await tv.evaluate(() => { const f = window.contraption.game.faults[0];
-        return f.kind === 'pipes' ? 'pipes:' + (f.answer + 1) % 5 : f.kind === 'glyphs' ? 'glyphs:' + [0, 1, 2, 3].find(i => i !== f.answer[0]) : f.kind + ':cord'; });
+    const wrong = await tv.evaluate(() => window.contraption.wrong());
     await tap(op, wrong);
     await expect(ann.locator('#crew-top .strikes i.on')).toHaveCount(1);
     await expect(tv.locator('#tv-strikes i.on')).toHaveCount(1);
@@ -96,5 +112,29 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
     await expect(ann.locator('#pages')).toContainText('DINOSAURS');
     await tv.waitForTimeout(1200);
     await tv.screenshot({ path: 'screenshots/contraption-tv-dino.png' });
+    expect(errors).toEqual([]);
+});
+
+test('every new fault can be worked by clicking it, and draws', async ({ page }) => {
+    const errors = []; watch(page, errors);
+    await page.setViewportSize(TV);
+    const kinds = ['stars', 'ballast', 'signal', 'copycat', 'tickets', 'compass', 'marsh', 'tea', 'stowaway', 'cogworks'];
+    for (let n = 0; n < kinds.length; n += 2) {
+        const pair = kinds.slice(n, n + 2);
+        await page.goto(`/contraption.html?seed=6&puzzles=${pair}`);
+        await page.locator('#solo-btn').click();
+        await expect.poll(() => page.evaluate(() => window.contraption.game.faults.map(f => f.kind))).toEqual(pair);
+        await expect.poll(() => page.evaluate(() => !!window.contraption.cabin?.screenOf(window.contraption.next()))).toBe(true);
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `screenshots/contraption-${pair.join('-')}.png` });
+        for (let i = 0; i < 40; i++) {
+            const state = await page.evaluate(() => ({ jump: window.contraption.game.faults.every(f => f.fixed), move: window.contraption.next(), seq: window.contraption.game.seq }));
+            if (state.jump || !state.move) break;
+            await tap(page, state.move);
+            await expect.poll(() => page.evaluate(() => window.contraption.game.seq), { message: state.move }).toBeGreaterThan(state.seq);
+        }
+        expect(await page.evaluate(() => window.contraption.game.faults.every(f => f.fixed)), pair.join()).toBe(true);
+        expect(await page.evaluate(() => window.contraption.game.mistakes), pair.join()).toBe(0);
+    }
     expect(errors).toEqual([]);
 });

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Short-Order Shambles</title>
+    <link rel="stylesheet" href="vrparty.css?v=1">
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js" } }</script>
+</head>
+<body data-screen="menu">
+    <div id="app"></div>
+    <div class="audio-togs">
+        <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
+        <button id="tog-sfx" title="Sound effects on/off" onclick="toggleSfx()">🔊</button>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="common.js?v=20261223-de5c0c7"></script>
+    <script src="p2p.js?v=20261223-de5c0c7"></script>
+    <script src="ambient.js?v=20261223-de5c0c7"></script>
+    <script src="retro-rooms.js?v=12"></script>
+    <script src="vrparty-base.js?v=1"></script>
+    <script src="diner-play.js?v=1"></script>
+    <script src="vrparty.js?v=3"></script>
+    <script>
+        const AMBIENT_CHORDS = [[220, 277, 330], [196, 247, 294], [175, 220, 262], [196, 247, 330]];
+        let musicOn = true, sfxOn = true;
+        try { musicOn = localStorage.getItem('diner-music') !== '0'; sfxOn = localStorage.getItem('diner-sfx') !== '0'; } catch (_) {}
+        function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('diner-music', musicOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-music').classList.toggle('off', !musicOn); if (musicOn) startPad(); else stopPad(); }
+        function toggleSfx() { sfxOn = !sfxOn; try { localStorage.setItem('diner-sfx', sfxOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-sfx').classList.toggle('off', !sfxOn); }
+        if (!musicOn) document.getElementById('tog-music').classList.add('off');
+        if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
+
+        VRParty.run({
+            rules: Diner, prefix: 'DINER-', title: 'Short-Order Shambles', star: 'cook', crew: 'customer', starEmoji: '🍳', crewEmoji: '🙋',
+            blurb: 'One cook, three plates and a queue of very particular people. The cook can’t see any order: only the customer can. Shout it out, and change your mind.',
+            kickoff: 'The diner is open', wonText: 'RAVE REVIEWS!', lostText: 'CLOSED FOR SHAME', awardsTitle: 'The food critics’ column',
+            set: './diner-3d.js?v=3',
+            score: v => `⭐ ${v.good} of ${v.goal}`,
+            hint: v => 'Pick a plate, stack it, ring SERVE',
+            news: ev => ({ happy: ['ORDER UP!', `${ev.name}: ${ev.text}`], angry: ['SENT BACK!', `${ev.name}: ${ev.text}`], change: ['CHANGED MY MIND!', `${ev.name} now wants something else`], shout: ['OI, CHEF!', `${ev.name} is getting impatient`] })[ev.type],
+            sound: (ev, k) => {
+                if (ev.type === 'ding') k.note(1568, .7, 'sine', .3);
+                if (ev.type === 'happy') k.tune([659, 784, 1047], .08);
+                if (ev.type === 'angry') k.tune([330, 262, 196], .14);
+                if (ev.type === 'splat' && k.speaker) k.note(220, .09, 'square', .14, 0, 110);
+                if (ev.type === 'bin' && k.speaker) k.note(140, .3, 'sawtooth', .18, 0, 60);
+                if (ev.type === 'shout' && k.speaker) k.tune([700, 900, 700], .09);
+                if (ev.type === 'arrive' && k.mine) k.tune([880, 1175], .1);
+            },
+            phone: {
+                build(el, tools) {
+                    el.innerHTML = '<p id="d-tip"></p><ul class="order"></ul><div class="bar"><i></i></div><div class="row"><button class="btn round" id="d-shout">📣 Oi, chef!</button><button class="btn ghost round" id="d-change">Change my mind</button></div>';
+                    el.querySelector('#d-shout').addEventListener('click', () => tools().send({ shout: true }));
+                    el.querySelector('#d-change').addEventListener('click', () => tools().send({ change: true }));
+                },
+                update(el, t) {
+                    const me = t.me, served = me && me.order.length;
+                    el.querySelector('#d-tip').textContent = served ? `Your order, on plate ${me.plate + 1}. Tell the cook!` : 'You’re in the queue. Heckle the others.';
+                    const count = {};
+                    for (const f of me?.order || []) count[f] = (count[f] || 0) + 1;
+                    const html = Object.entries(count).map(([f, n]) => `<li>${Diner.ICONS[f]} ${n > 1 ? 'DOUBLE ' : ''}${f}</li>`).join('');
+                    const list = el.querySelector('.order');
+                    if (list.innerHTML !== html) list.innerHTML = html;
+                    list.hidden = !served; el.querySelector('.bar').hidden = !served;
+                    el.querySelector('.bar i').style.width = (me?.patience || 0) * 100 + '%';
+                    el.querySelector('#d-change').disabled = !served || me.changed;
+                }
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,11 +1,14 @@
 // The Contraption: the rules. Pure (no DOM, no network), so the tests can play it.
 const Contraption = (() => {
+    const MORE = typeof ContraptionPuzzles !== 'undefined' ? ContraptionPuzzles : require('./contraption-puzzles.js');
     const COLORS = ['red', 'blue', 'green', 'yellow'];
     const HEX = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230', purple: '#9d6ae0' };
     const PATTERNS = ['plain', 'striped', 'spotted'];
     const JUMPS = [{ faults: 2, time: 180, era: 'the Age of Sail' }, { faults: 3, time: 210, era: 'the Pharaohs' }, { faults: 4, time: 240, era: 'home, in time for tea' }];
-    const KINDS = ['pipes', 'levers', 'glyphs', 'cuckoo'];
-    const NAMES = { pipes: 'The Steam Pipes', levers: 'The Lever Bank', glyphs: 'The Symbol Buttons', cuckoo: 'The Cuckoo Clock' };
+    const KINDS = ['pipes', 'levers', 'glyphs', 'cuckoo', ...Object.keys(MORE)];
+    const each = (first, key) => ({ ...first, ...Object.fromEntries(Object.entries(MORE).map(([k, v]) => [k, v[key]])) });
+    const NAMES = each({ pipes: 'The Steam Pipes', levers: 'The Lever Bank', glyphs: 'The Symbol Buttons', cuckoo: 'The Cuckoo Clock' }, 'name');
+    const THINGS = each({ pipes: 'PIPES', levers: 'LEVERS', glyphs: 'SYMBOLS', cuckoo: 'CUCKOO' }, 'thing');
     const STRIKES = 3, PENALTY = 20, DINO_SECS = 9, BETWEEN_SECS = 7;
     // our own symbols, as strokes in a 100 x 100 box: the cabin paints them and the phones show them as SVG
     const GLYPHS = {
@@ -106,15 +109,24 @@ const Contraption = (() => {
     const MAKE = { pipes: makePipes, levers: makeLevers, glyphs: makeGlyphs, cuckoo: makeCuckoo };
 
     // ── the game ─────────────────────────────────────────────────────────────
-    function newGame(seed) { return { seed: seed >>> 0, attempt: 0, phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0 }; }
+    function newGame(seed) { return { seed: seed >>> 0, blots: true, bag: [], shuffles: 0, attempt: 0, phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0 }; }
     function emit(g, type, extra) { g.events.push({ seq: ++g.seq, type, ...extra }); if (g.events.length > 12) g.events.shift(); }
     function deal(g) {
         g.attempt++;
         const r = rng(g.seed + g.attempt * 7919), spec = JUMPS[g.jump];
-        const kinds = mix(r, KINDS).slice(0, spec.faults);
-        g.faults = KINDS.filter(k => kinds.includes(k)).map(k => MAKE[k](r));
+        g.faults = draw(g, spec.faults).map((k, i) => ({ ...(MORE[k] ? { kind: k, fixed: false, ...MORE[k].make(r) } : MAKE[k](r)), id: g.attempt + '.' + i }));
         g.strikes = 0; g.time = spec.time; g.phase = 'jump'; g.since = g.clock;
         emit(g, 'jump', { jump: g.jump });
+    }
+    // Like a bag of tiles: every kind of fault comes out once before any of them comes round again.
+    function draw(g, n) {
+        const out = [];
+        while (out.length < n) {
+            const i = g.bag.findIndex(k => !out.includes(k));
+            if (i >= 0) out.push(...g.bag.splice(i, 1));
+            else g.bag.push(...mix(rng(g.seed + 31 * ++g.shuffles), KINDS));
+        }
+        return out;
     }
     function start(g) {
         if (g.phase !== 'lobby' && g.phase !== 'home') return false;
@@ -140,7 +152,13 @@ const Contraption = (() => {
         const [kind, what] = id.split(':'), f = g.faults.find(x => x.kind === kind);
         if (!f || f.fixed) return false;
         const n = /^\d+$/.test(what) ? Number(what) : -1;
-        if (kind === 'pipes') {
+        if (MORE[kind]) {
+            const result = MORE[kind].press(f, String(what));
+            if (result === 'done') fixed(g, f);
+            else if (result === 'strike') strike(g, kind);
+            else if (result === 'move') emit(g, 'clunk', {});
+            else return false;
+        } else if (kind === 'pipes') {
             if (n < 0 || n >= f.pipes.length) return false;
             emit(g, 'turn', {}); if (n === f.answer) fixed(g, f); else strike(g, kind);
         } else if (kind === 'levers') {
@@ -169,7 +187,7 @@ const Contraption = (() => {
         else if (g.phase === 'between') { g.wait -= dt; if (g.wait <= 0) { g.jump++; deal(g); } }
     }
 
-    const SHORT = { pipes: 'the pipes', levers: 'the levers', glyphs: 'the symbols', cuckoo: 'the cuckoo' };
+    const SHORT = each({ pipes: 'the pipes', levers: 'the levers', glyphs: 'the symbols', cuckoo: 'the cuckoo' }, 'short');
     // the end-of-voyage highlights: [title, what happened]
     function awards(g, who) {
         const fixes = g.log.filter(x => x.type === 'fixed'), strikes = g.log.filter(x => x.type === 'strike'), dinos = g.log.filter(x => x.type === 'dino').length, out = [];
@@ -191,21 +209,27 @@ const Contraption = (() => {
     // what anyone may know
     function status(g) {
         return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, era: JUMPS[g.jump].era, time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
-            faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed })), events: g.events };
+            faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed })), events: g.events, blots: g.blots };
     }
     // what the operator can see: the machine, never the manual or the answers
     function machine(g) {
-        return g.faults.map(f => f.kind === 'pipes' ? { kind: f.kind, fixed: f.fixed, pipes: f.pipes, hiss: f.hiss }
+        return g.faults.map(f => ({ id: f.id, ...seen(f) }));
+    }
+    function seen(f) {
+        return MORE[f.kind] ? { kind: f.kind, fixed: f.fixed, ...MORE[f.kind].see(f) }
+            : f.kind === 'pipes' ? { kind: f.kind, fixed: f.fixed, pipes: f.pipes, hiss: f.hiss }
             : f.kind === 'levers' ? { kind: f.kind, fixed: f.fixed, knobs: f.knobs, lamp: f.lamp, up: f.up }
             : f.kind === 'glyphs' ? { kind: f.kind, fixed: f.fixed, buttons: f.buttons, done: f.done }
-            : { kind: f.kind, fixed: f.fixed, roof: f.roof, dial: f.dial });
+            : { kind: f.kind, fixed: f.fixed, roof: f.roof, dial: f.dial };
     }
     // the manual, one card at a time
     function cards(g) {
         const out = [];
         for (const f of g.faults) {
             const add = (title, lines, extra) => out.push({ kind: f.kind, title, lines, ...extra });
-            if (f.kind === 'pipes') {
+            if (MORE[f.kind]) {
+                for (const [title, lines, extra] of MORE[f.kind].cards(f)) add(title, lines, extra);
+            } else if (f.kind === 'pipes') {
                 f.rules.forEach((x, i) => add(`Pipes · rule ${i + 1} of 4`, [`If ${condText(x.if)}, turn ${targetText(x.then)}.`, 'The lowest-numbered rule that fits wins.']));
                 add('Pipes · rule 4 of 4', [`If no other rule fits, turn ${targetText({ type: 'own' })}.`, 'Ask for rules 1, 2 and 3 first. Turn only ONE valve.']);
             } else if (f.kind === 'levers') {
@@ -224,12 +248,12 @@ const Contraption = (() => {
         const r = rng(g.seed + g.attempt * 131 + 5), deck = mix(r, cards(g)), hands = Array.from({ length: crew }, () => []);
         deck.forEach((c, i) => hands[i % crew].push({ ...c, lines: c.lines.slice() }));
         const blots = [];
-        if (crew > 1) {
+        if (crew > 1 && g.blots) {
             const spots = [];
-            hands.forEach((h, who) => h.forEach(card => { if (/\[\[/.test(card.lines[0])) spots.push({ who, card }); }));
-            for (const { who, card } of mix(r, spots).slice(0, Math.min(3, g.jump + 1))) {
+            hands.forEach((h, who) => h.forEach(card => card.lines.forEach((l, line) => { if (/\[\[/.test(l) && !spots.some(s => s.card === card)) spots.push({ who, card, line }); })));
+            for (const { who, card, line } of mix(r, spots).slice(0, Math.min(3, g.jump + 1))) {
                 const tag = 'ABC'[blots.length];
-                card.lines[0] = card.lines[0].replace(/\[\[(.+?)\]\]/, (_, word) => { blots.push({ tag, word, to: (who + 1 + Math.floor(r() * (crew - 1))) % crew }); return `▓▓▓ (blot ${tag})`; });
+                card.lines[line] = card.lines[line].replace(/\[\[(.+?)\]\]/, (_, word) => { blots.push({ tag, word, to: (who + 1 + Math.floor(r() * (crew - 1))) % crew }); return `▓▓▓ (blot ${tag})`; });
             }
         }
         hands.forEach(h => h.forEach(c => { c.lines = c.lines.map(l => l.replace(/\[\[|\]\]/g, '')); }));
@@ -240,6 +264,7 @@ const Contraption = (() => {
     function nextMove(g) {
         const f = g.faults.find(x => !x.fixed);
         if (g.phase !== 'jump' || !f) return null;
+        if (MORE[f.kind]) return f.kind + ':' + MORE[f.kind].solve(f);
         if (f.kind === 'pipes') return 'pipes:' + f.answer;
         if (f.kind === 'glyphs') return 'glyphs:' + f.answer[f.done.length];
         if (f.kind === 'levers') { const i = f.up.findIndex((v, k) => v !== f.answer[k]); return i < 0 ? 'levers:cord' : 'levers:' + i; }
@@ -247,6 +272,18 @@ const Contraption = (() => {
         return f.dial === f.answer ? 'cuckoo:cord' : 'cuckoo:up';
     }
 
-    return { COLORS, HEX, PATTERNS, JUMPS, KINDS, NAMES, GLYPHS, SUMS, STRIKES, PENALTY, DINO_SECS, BETWEEN_SECS, rng, awards, newGame, start, act, step, status, machine, cards, manual, nextMove, pipeHolds, pipeValve };
+    // a press that would be a strike just now (for the demo's blunders and the tests), or null
+    function wrongMove(g) {
+        for (const f of g.faults.filter(x => !x.fixed)) {
+            const what = MORE[f.kind] ? MORE[f.kind].wrong(f)
+                : f.kind === 'pipes' ? (f.answer + 1) % f.pipes.length
+                : f.kind === 'glyphs' ? [0, 1, 2, 3].find(i => i !== f.answer[f.done.length] && !f.done.includes(i))
+                : (f.kind === 'levers' ? f.up.every((v, i) => v === f.answer[i]) : f.dial === f.answer) ? null : 'cord';
+            if (what != null) return f.kind + ':' + what;
+        }
+        return null;
+    }
+
+    return { wrongMove, THINGS, MORE, COLORS, HEX, PATTERNS, JUMPS, KINDS, NAMES, GLYPHS, SUMS, STRIKES, PENALTY, DINO_SECS, BETWEEN_SECS, rng, awards, newGame, start, act, step, status, machine, cards, manual, nextMove, pipeHolds, pipeValve };
 })();
 if (typeof module !== 'undefined') module.exports = Contraption;

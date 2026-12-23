@@ -18,9 +18,31 @@ puzzles, symbols, words, pictures and sounds are our own, made in code.
 | Symbols | four buttons with odd symbols | four lists; find the list with all four, press in its order |
 | Cuckoo | a clock whose bird calls, a coloured roof, a dial, a cord | one card per roof colour: a sum |
 
+Ten more live in `contraption-puzzles.js`, each with its own rules, pages and drawing:
+
+| Fault | The operator sees | The manual says |
+|---|---|---|
+| Star Window | some of nine squares lit | four charts: match the stars, press the ringed square |
+| Ballast | four coloured crates and a target number | what each colour weighs |
+| Signal Lamp | a lamp flashing four long or short | which button each message means |
+| Copycat Lamps | a lamp flashing three colours, and a badge | a colour swap table per badge |
+| Ticket Machine | a word, and buttons YES, YEP, YEAH, AYE | which corner for each word (spell it: THEIR or THERE?) |
+| Compass | a needle and a flag | a turning rule per flag colour |
+| Marsh | a hat, a flag, a lantern, stepping stones | three maps of safe stones |
+| Tea Urn | four jars | clues to the order, one per page |
+| Stowaway | six faces | four clues, one per page |
+| Cogworks | three cogs with coloured hubs | where each arrow points, and the COPYCAT rule |
+
+A voyage has nine faults, drawn from a bag of all fourteen, so none repeats within a voyage and the rest
+turn up next time. `?puzzles=marsh,tea` asks for particular ones in practice. The ten are painted flat by
+one builder, so a new one needs no 3D code.
+
 Each card is a separate sheet, dealt round the crew, so nobody holds enough alone. With two or more crew,
-some words are blotted out and the word is on somebody else's scrap. Everything is re-made every game, so
+some words are blotted out and the word is on somebody else's scrap (a lobby switch, on by default and
+remembered by the host, turns this off). Everything is re-made every game, so
 nothing can be learnt by heart.
+
+On a phone the fault names at the top are buttons: tap one to see only its pages (torn scraps always show).
 
 ## Rooms
 Host on the big screen (status only) or on the operator's own device (the operator is the host). Crew join by
@@ -35,7 +57,7 @@ No walking: you stand or sit and reach. Touch a control with a controller, or po
 Click a thumbstick to bring the cabin to your height again (children, sitting down).
 
 ## Files
-`contraption-play.js` (rules, pure), `contraption.js` (page and room), `contraption-3d.js` (cabin, WebXR,
+`contraption-play.js` (rules, pure), `contraption-puzzles.js` (ten of the faults), `contraption.js` (page and room), `contraption-3d.js` (cabin, WebXR,
 input; only the operator's device loads it and Three.js), `contraption.html`.
 
 ## Easy to touch (a firm requirement)
