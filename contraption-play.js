@@ -4,12 +4,28 @@ const Contraption = (() => {
     const COLORS = ['red', 'blue', 'green', 'yellow'];
     const HEX = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230', purple: '#9d6ae0' };
     const PATTERNS = ['plain', 'striped', 'spotted'];
-    const JUMPS = [{ faults: 2, time: 180, era: 'the Age of Sail' }, { faults: 3, time: 210, era: 'the Pharaohs' }, { faults: 4, time: 240, era: 'home, in time for tea' }];
+    // You are stranded with the dinosaurs. Each jump comes further forward in time and the third is home.
+    // The two stops on the way are drawn from a dozen, so no two voyages need be alike.
+    const JUMPS = [{ faults: 2, time: 180 }, { faults: 3, time: 210 }, { faults: 4, time: 240 }];
+    const STOPS = {
+        ice: { year: -20000, where: 'Ice Age Siberia', era: 'the Ice Age' },
+        pharaohs: { year: -2550, where: 'Giza, Egypt', era: 'the Pharaohs' },
+        stonehenge: { year: -2400, where: 'Stonehenge, England', era: 'Stonehenge' },
+        greece: { year: -440, where: 'Athens, Greece', era: 'Ancient Athens' },
+        rome: { year: 80, where: 'Rome, Italy', era: 'Ancient Rome' },
+        maya: { year: 750, where: 'Yucatán, Mexico', era: 'the Maya' },
+        viking: { year: 900, where: 'A fjord in Norway', era: 'the Vikings' },
+        moai: { year: 1400, where: 'Easter Island', era: 'the stone heads' },
+        wall: { year: 1500, where: 'The Great Wall, China', era: 'the Great Wall' },
+        sail: { year: 1720, where: 'The Spanish Main', era: 'the Age of Sail' },
+        west: { year: 1875, where: 'Arizona, America', era: 'the Wild West' },
+        moon: { year: 1969, where: 'The Moon', era: 'the Moon landing' }
+    };
     const KINDS = ['pipes', 'levers', 'glyphs', 'cuckoo', ...Object.keys(MORE)];
     const each = (first, key) => ({ ...first, ...Object.fromEntries(Object.entries(MORE).map(([k, v]) => [k, v[key]])) });
     const NAMES = each({ pipes: 'The Steam Pipes', levers: 'The Lever Bank', glyphs: 'The Symbol Buttons', cuckoo: 'The Cuckoo Clock' }, 'name');
     const THINGS = each({ pipes: 'PIPES', levers: 'LEVERS', glyphs: 'SYMBOLS', cuckoo: 'CUCKOO' }, 'thing');
-    const STRIKES = 3, PENALTY = 20, DINO_SECS = 9, BETWEEN_SECS = 7;
+    const STRIKES = 3, PENALTY = 20, DINO_SECS = 9;
     // our own symbols, as strokes in a 100 x 100 box: the cabin paints them and the phones show them as SVG
     const GLYPHS = {
         kite: 'M50 8 L82 42 L50 72 L18 42 Z M50 72 L42 84 L58 92',
@@ -109,13 +125,13 @@ const Contraption = (() => {
     const MAKE = { pipes: makePipes, levers: makeLevers, glyphs: makeGlyphs, cuckoo: makeCuckoo };
 
     // ── the game ─────────────────────────────────────────────────────────────
-    function newGame(seed) { return { seed: seed >>> 0, blots: true, bag: [], shuffles: 0, attempt: 0, phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0 }; }
+    function newGame(seed) { return { seed: seed >>> 0, blots: true, bag: [], shuffles: 0, attempt: 0, voyage: 0, route: ['pharaohs', 'sail', 'home'], wanted: [], phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0, votes: {}, skips: 0 }; }
     function emit(g, type, extra) { g.events.push({ seq: ++g.seq, type, ...extra }); if (g.events.length > 12) g.events.shift(); }
     function deal(g) {
         g.attempt++;
         const r = rng(g.seed + g.attempt * 7919), spec = JUMPS[g.jump];
         g.faults = draw(g, spec.faults).map((k, i) => ({ ...(MORE[k] ? { kind: k, fixed: false, ...MORE[k].make(r) } : MAKE[k](r)), id: g.attempt + '.' + i }));
-        g.strikes = 0; g.time = spec.time; g.phase = 'jump'; g.since = g.clock;
+        g.votes = {}; g.strikes = 0; g.time = spec.time; g.phase = 'jump'; g.since = g.clock;
         emit(g, 'jump', { jump: g.jump });
     }
     // Like a bag of tiles: every kind of fault comes out once before any of them comes round again.
@@ -130,7 +146,10 @@ const Contraption = (() => {
     }
     function start(g) {
         if (g.phase !== 'lobby' && g.phase !== 'home') return false;
-        g.jump = 0; g.mistakes = 0; g.log = []; g.clock = 0; deal(g); return true;
+        g.jump = 0; g.mistakes = 0; g.log = []; g.clock = 0; g.skips = 0;
+        const keys = Object.keys(STOPS), picked = [...new Set([...g.wanted.filter(k => STOPS[k]), ...mix(rng(g.seed + 977 * ++g.voyage), keys)])].slice(0, JUMPS.length - 1);
+        g.route = [...picked, 'home'];                          // any order: a broken machine jumps about
+        deal(g); return true;
     }
     function note(g, type, extra) { g.log.push({ type, jump: g.jump, ...extra }); }
     function crash(g, why) { note(g, 'dino', { why }); g.phase = 'dino'; g.wait = DINO_SECS; emit(g, 'dino', { why }); }
@@ -138,13 +157,13 @@ const Contraption = (() => {
         note(g, 'strike', { kind }); g.strikes++; g.mistakes++; g.time = Math.max(0, g.time - PENALTY); emit(g, 'strike', { kind, left: STRIKES - g.strikes });
         if (g.strikes >= STRIKES) crash(g, 'strikes');
     }
-    function fixed(g, f) {
+    function fixed(g, f, skipped) {
         f.fixed = true;
         const took = Math.round(g.clock - g.since), spare = Math.ceil(g.time); g.since = g.clock;
-        note(g, 'fixed', { kind: f.kind, took, spare }); emit(g, 'fixed', { kind: f.kind, took, spare });
+        if (!skipped) { note(g, 'fixed', { kind: f.kind, took, spare }); emit(g, 'fixed', { kind: f.kind, took, spare }); }
         if (!g.faults.every(x => x.fixed)) return;
         if (g.jump === JUMPS.length - 1) { g.phase = 'home'; emit(g, 'home', {}); }
-        else { g.phase = 'between'; g.wait = BETWEEN_SECS; emit(g, 'away', {}); }
+        else { g.jump++; deal(g); }                            // straight on to the next one
     }
     // One press by the operator: 'pipes:2', 'levers:0', 'levers:cord', 'glyphs:3', 'cuckoo:up' ...
     function act(g, id) {
@@ -177,6 +196,25 @@ const Contraption = (() => {
         }
         return true;
     }
+    // Passing over a fault: the failsafe when a puzzle has everybody beaten. Practising alone it is one
+    // button (the first fault still broken); in a room it takes every crew member's vote for the same one.
+    // g.skips counts them, ready for a limit should one be wanted.
+    function skip(g, kind) {
+        const f = g.phase === 'jump' && g.faults.find(x => !x.fixed && (!kind || x.kind === kind));
+        if (!f) return false;
+        g.skips++; delete g.votes[f.kind]; note(g, 'skipped', { kind: f.kind });
+        fixed(g, f, true); return true;
+    }
+    function vote(g, id, kind) {                 // tap once to vote, again to take it back
+        if (g.phase !== 'jump' || !g.faults.some(f => f.kind === kind && !f.fixed)) return false;
+        const list = g.votes[kind] || [];
+        g.votes[kind] = list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+        return true;
+    }
+    function settleVotes(g, crew) {              // crew: the ids of those connected now
+        const f = g.phase === 'jump' && crew.length && g.faults.find(x => !x.fixed && crew.every(id => g.votes[x.kind]?.includes(id)));
+        return f ? skip(g, f.kind) : false;
+    }
     function step(g, dt) {
         g.clock += dt;
         if (g.phase === 'jump') {
@@ -184,7 +222,6 @@ const Contraption = (() => {
             for (const mark of [60, 30, 10]) if (before > mark && g.time <= mark) emit(g, 'hurry', { secs: mark }); if (g.time === 0) crash(g, 'pressure');
         }
         else if (g.phase === 'dino') { g.wait -= dt; if (g.wait <= 0) deal(g); }
-        else if (g.phase === 'between') { g.wait -= dt; if (g.wait <= 0) { g.jump++; deal(g); } }
     }
 
     const SHORT = each({ pipes: 'the pipes', levers: 'the levers', glyphs: 'the symbols', cuckoo: 'the cuckoo' }, 'short');
@@ -202,13 +239,39 @@ const Contraption = (() => {
             const worst = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
             out.push(['💥 Nemesis', `${SHORT[worst]} bit back ${count[worst]} ${count[worst] === 1 ? 'time' : 'times'}`]);
         } else out.push(['✨ Spotless', `${who} never touched a wrong thing`]);
+        const skipped = g.log.filter(x => x.type === 'skipped');
+        if (skipped.length) out.push(['⏭ Voted past', skipped.map(x => SHORT[x.kind]).join(', ')]);
         out.push(dinos ? ['🦖 Dinosaur visits', String(dinos)] : ['🦖 Dinosaurs', 'went hungry']);
         return out;
     }
 
+    // ── clues, as the steam runs out ──────────────────────────────────────
+    // Only for those OUTSIDE the machine: the big screen and the crew. Never the operator.
+    const CLUE_AT = [.55, .35, .18];               // share of the time left at which each level starts
+    function clueFor(f, level) {
+        if (MORE[f.kind]) return MORE[f.kind].clue(f, level);
+        const bare = s => s.replace(/\[\[|\]\]/g, '');
+        if (f.kind === 'pipes') {
+            const hit = f.rules.findIndex(x => pipeHolds(x.if, f));
+            return [`Only pipe rule ${hit < 0 ? 4 : hit + 1} counts.`, `Turn ${bare(targetText(hit < 0 ? { type: 'own' } : f.rules[hit].then))}.`, `Turn valve number ${f.answer + 1}, counting from the left.`][level - 1];
+        }
+        if (f.kind === 'levers') return [`Only the ${f.lamp.toUpperCase()} lamp page counts.`, `${f.table[f.lamp].map(c => c.toUpperCase()).join(' and ')} knobs go UP. All others DOWN.`,
+            `From the left: ${f.answer.map(v => v ? 'UP' : 'DOWN').join(', ')}. Then PULL.`][level - 1];
+        if (f.kind === 'glyphs') {
+            const n = f.lists.findIndex(l => f.buttons.every(b => l.includes(b)));
+            return [`Only symbol list ${n + 1} counts.`, `Press the ${f.buttons[f.answer[f.done.length]].toUpperCase()} next.`, `Press in this order: ${f.answer.map(i => f.buttons[i].toUpperCase()).join(', ')}.`][level - 1];
+        }
+        return [`Only the ${f.roof.toUpperCase()} roof page counts. Press the bird and count.`, `The cuckoo calls ${f.calls} times.`, `Set the dial to ${f.answer}, then PULL.`][level - 1];
+    }
+    function clues(g) {
+        if (g.phase !== 'jump') return [];
+        const left = g.time / JUMPS[g.jump].time, level = CLUE_AT.filter(k => left <= k).length;
+        return level ? g.faults.filter(f => !f.fixed).map(f => ({ kind: f.kind, level, text: clueFor(f, level) })) : [];
+    }
+
     // what anyone may know
     function status(g) {
-        return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, era: JUMPS[g.jump].era, time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
+        return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, route: [...g.route], era: STOPS[g.route[g.jump]]?.era || 'home, in time for tea', time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
             faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed })), events: g.events, blots: g.blots };
     }
     // what the operator can see: the machine, never the manual or the answers
@@ -284,6 +347,6 @@ const Contraption = (() => {
         return null;
     }
 
-    return { wrongMove, THINGS, MORE, COLORS, HEX, PATTERNS, JUMPS, KINDS, NAMES, GLYPHS, SUMS, STRIKES, PENALTY, DINO_SECS, BETWEEN_SECS, rng, awards, newGame, start, act, step, status, machine, cards, manual, nextMove, pipeHolds, pipeValve };
+    return { STOPS, skip, vote, settleVotes, clues, clueFor, wrongMove, THINGS, MORE, COLORS, HEX, PATTERNS, JUMPS, KINDS, NAMES, GLYPHS, SUMS, STRIKES, PENALTY, DINO_SECS, rng, awards, newGame, start, act, step, status, machine, cards, manual, nextMove, pipeHolds, pipeValve };
 })();
 if (typeof module !== 'undefined') module.exports = Contraption;

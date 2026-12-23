@@ -88,7 +88,7 @@ test('the same pages are dealt every time they are asked for', () => {
 test('the highlights have something to say about every kind of event', () => {
     const g = C.newGame(4); C.start(g);
     C.step(g, 125); play(g);
-    const all = [{ type: 'jump', jump: 0 }, { type: 'fixed', kind: 'pipes', took: 5 }, { type: 'strike', kind: 'glyphs', left: 2 }, { type: 'hurry', secs: 30 }, { type: 'dino', why: 'strikes' }, { type: 'away' }, { type: 'home' }];
+    const all = [{ type: 'jump', jump: 0 }, { type: 'fixed', kind: 'pipes', took: 5 }, { type: 'strike', kind: 'glyphs', left: 2 }, { type: 'hurry', secs: 30 }, { type: 'dino', why: 'strikes' }, { type: 'home' }];
     for (const ev of all) { const h = TV.headline(ev, 'Sam'); assert.ok(h.stamp && h.news, ev.type); }
     assert.ok(C.awards(g, 'Sam').length >= 4);
 });
@@ -97,8 +97,8 @@ const KINDS = C.KINDS;
 // a voyage whose faults are the ones asked for
 const only = (seed, kinds) => { const g = C.newGame(seed); g.bag = kinds.slice(); C.start(g); return g; };
 
-test('there are fourteen kinds of fault, and a voyage does not repeat one', () => {
-    assert.equal(KINDS.length, 14);
+test('there are fifteen kinds of fault, and a voyage does not repeat one', () => {
+    assert.equal(KINDS.length, 15);
     for (let seed = 1; seed <= 50; seed++) {
         const g = C.newGame(seed); C.start(g); const seen = [];
         let jump = -1;
@@ -166,4 +166,119 @@ test('the copycat pages never tell you to copy', () => {
         const f = only(seed, ['copycat', 'pipes']).faults.find(x => x.kind === 'copycat');
         for (const [badge, row] of Object.entries(f.table)) for (const [from, to] of Object.entries(row)) assert.notEqual(to, from, `seed ${seed} ${badge} ${from}`);
     }
+});
+
+test('a voyage picks two places out of a dozen, visits them in any order, and ends at home', () => {
+    assert.equal(Object.keys(C.STOPS).length, 12);
+    const g = C.newGame(5), routes = new Set(), seen = new Set(), ways = new Set();
+    for (let i = 0; i < 60; i++) {
+        g.phase = 'lobby';
+        C.start(g);
+        const [a, b, last] = g.route;
+        assert.equal(last, 'home');
+        assert.notEqual(a, b); ways.add(C.STOPS[a].year < C.STOPS[b].year);
+        routes.add(g.route.join()); seen.add(a); seen.add(b);
+        assert.equal(C.status(g).era, C.STOPS[a].era);
+    }
+    assert.ok(routes.size > 20 && seen.size === 12, `${routes.size} routes, ${seen.size} places`);
+    assert.equal(ways.size, 2, 'sometimes forwards in time, sometimes back');
+    g.phase = 'lobby'; g.wanted = ['moon', 'ice']; C.start(g);
+    assert.deepEqual(g.route, ['moon', 'ice', 'home']);
+});
+
+test('stranded among the dinosaurs: nothing moves until something is mended, and every place can be seen', () => {
+    const Eras = require('../contraption-eras.js'), Sky = require('../contraption-sky.js');
+    const at = (jump, done, of = 3) => ({ phase: 'jump', jump, faults: Array.from({ length: of }, (_, i) => ({ fixed: i < done })) });
+    assert.deepEqual([0, 1, 2].map(n => Eras.skyFor(at(1, n)).name), ['pharaohs', 'vortex', 'space']);
+    assert.equal(Eras.skyFor({ phase: 'lobby', jump: 0 }).name, 'dino');
+    assert.equal(Eras.skyFor(at(0, 0)).name, 'dino');
+    assert.equal(Eras.sceneFor(at(0, 1)).name, 'vortex');
+    assert.equal(Eras.skyFor({ phase: 'jump', jump: 2, route: ['west', 'ice', 'home'], faults: [{ fixed: false }] }).name, 'ice', 'where the last jump ended');
+    assert.equal(Eras.skyFor({ phase: 'home', jump: 2 }).name, 'home');
+    for (const name of [...Object.keys(C.STOPS), 'dino', 'home', 'space', 'vortex']) assert.ok(name in Sky.SCENES, name);
+    assert.equal(new Set(Object.values(Sky.SCENES)).size, Object.keys(Sky.SCENES).length);
+});
+
+test('the dashboard says when and where we are, and what is next', () => {
+    const Eras = require('../contraption-eras.js');
+    const start = Eras.readout({ phase: 'jump', jump: 0, route: ['viking', 'moon', 'home'], faults: [{ fixed: false }, { fixed: false }] });
+    assert.deepEqual(start, { when: '66 MILLION BC', where: 'Dinosaur country', next: 'Next stop: A fjord in Norway, AD 900 · mend 2 more' });
+    assert.equal(Eras.readout({ phase: 'jump', jump: 1, faults: [{ fixed: true }, { fixed: false }] }).where, 'In the time stream');
+    assert.equal(Eras.readout({ phase: 'lobby', jump: 0 }).next, 'Home is three jumps away');
+});
+
+test('clues arrive as time runs short, grow more direct, and the last one is the answer', () => {
+    const g = C.newGame(9); C.start(g);
+    const full = g.time;
+    assert.deepEqual(C.clues(g), []);
+    for (const [share, level] of [[.5, 1], [.3, 2], [.1, 3]]) { g.time = full * share; assert.deepEqual(C.clues(g).map(c => c.level), g.faults.map(() => level)); }
+    assert.ok(!JSON.stringify(C.status(g)).includes('clue') && !JSON.stringify(C.machine(g)).includes('clue'), 'the operator is never sent one');
+});
+
+test('every kind of fault has three clues', () => {
+    const seen = new Set();
+    for (let seed = 1; seen.size < C.KINDS.length && seed < 200; seed++) {
+        const g = C.newGame(seed); C.start(g);
+        for (const f of g.faults) {
+            seen.add(f.kind);
+            for (const level of [1, 2, 3]) { const text = C.clueFor(f, level); assert.ok(typeof text === 'string' && text.length > 8 && !/undefined|NaN|\[\[/.test(text), `${f.kind} ${level}: ${text}`); }
+        }
+    }
+    assert.equal(seen.size, C.KINDS.length);
+});
+
+test('practice can skip a puzzle, and skipping earns nothing in the log', () => {
+    const g = C.newGame(3); C.start(g);
+    const faults = g.faults.length;
+    for (let i = 0; i < faults; i++) assert.equal(C.skip(g), true);
+    assert.equal(g.jump, 1, 'straight on to the next jump'); assert.equal(g.phase, 'jump');
+    assert.ok(g.log.every(x => x.type === 'skipped'), 'no fix is credited');
+    g.phase = 'home';
+    assert.equal(C.skip(g), false);
+});
+
+test('a fault is skipped only when every connected crew member votes for that same one', () => {
+    const g = C.newGame(4); C.start(g);
+    const [a, b] = g.faults.map(f => f.kind);
+    C.vote(g, 'ann', a); C.vote(g, 'ben', b);
+    assert.equal(C.settleVotes(g, ['ann', 'ben']), false);
+    C.vote(g, 'ben', a); C.vote(g, 'ben', a);                        // and takes it back
+    assert.equal(C.settleVotes(g, ['ann', 'ben']), false);
+    assert.equal(C.settleVotes(g, []), false);
+    C.vote(g, 'ben', a);
+    assert.equal(C.settleVotes(g, ['ann', 'ben']), true);
+    assert.deepEqual(g.faults.map(f => f.fixed), [true, false]);
+    assert.equal(g.skips, 1);
+    assert.equal(C.settleVotes(g, ['ben']), true, 'whoever has left no longer counts');
+});
+
+test('the word tray always holds the word its lamp asks for, traced through touching letters', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+        const f = only(seed, ['tray', 'pipes']).faults.find(x => x.kind === 'tray');
+        assert.equal(f.path.map(i => f.letters[i]).join(''), f.answer);
+        assert.equal(new Set(f.path).size, f.path.length);
+        f.path.slice(1).forEach((b, i) => { const a = f.path[i]; assert.ok(Math.abs(a % 4 - b % 4) <= 1 && Math.abs((a >> 2) - (b >> 2)) <= 1); });
+        assert.equal(f.list.find(c => c.colour === f.lamp).word, f.answer);
+        assert.ok(!JSON.stringify(C.MORE.tray.see(f)).includes(f.answer));
+    }
+});
+
+test('the briefing runs through every scene by reading time, waits for a voice, and can be skipped', () => {
+    const Intro = require('../contraption-intro.js');
+    const d = Intro.director(() => false); let now = 0, changes = 0, step;
+    while ((step = d.tick(now += 250)) !== 'done') { if (step === 'next') changes++; assert.ok(now < 120000); }
+    assert.equal(changes, Intro.LAST);
+    assert.equal(Intro.scenes(true).length, Intro.LAST + 1);
+    let done; const v = Intro.director((line, cb) => { done = cb; return true; });
+    v.tick(0); assert.equal(v.tick(4000), null, 'still talking'); done(true); v.tick(4100);
+    assert.equal(v.tick(4700), 'next');
+    assert.equal(v.skip(), true); assert.equal(v.scene, Intro.LAST); assert.equal(v.skip(), false);
+    assert.ok(!Intro.scenes(false)[5].line.includes('blotted'));
+});
+
+test('the inside of the machine has its own look for every view outside', () => {
+    const Inside = require('../contraption-interior.js'), Sky = require('../contraption-sky.js');
+    assert.deepEqual(Object.keys(Inside.THEMES).sort(), Object.keys(Sky.SCENES).sort());
+    for (const t of Object.values(Inside.THEMES)) assert.ok(typeof Inside.MOTIFS[t.motif] === 'function' && t.floor.length === 3);
+    assert.equal(new Set(Object.values(Inside.THEMES).map(t => t.plate.join() + t.wood.join())).size, Object.keys(Inside.THEMES).length);
 });

@@ -35,6 +35,8 @@
         #cabin { flex: 1; min-height: 0; } #cabin canvas { width: 100%; height: 100%; display: block; }
         #cabin-hud { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-weight: 900; text-shadow: 0 2px 5px #000; pointer-events: none; }
         #quit-btn { position: absolute; left: 12px; top: 12px; font-size: .8rem; padding: 8px 12px; min-height: 40px; }
+        .votes { display: grid; gap: 6px; margin-top: 14px; } .votes .btn { font-size: .95rem; padding: 9px; } .votes .mine { border-color: #6dff9a; color: #6dff9a; }
+        #skip-btn { flex: none; width: auto; align-self: center; margin: 6px; padding: 8px 16px; font-size: .95rem; }
         #practice { flex: none; height: 30vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px; padding: 8px 8px 40px; }
         #practice .card { width: min(20rem, 100%); } #practice .card p { font-size: .9rem; } #practice .card .map { width: 5rem; margin-top: 4px; }
         #log { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30rem, 92vw); background: rgba(20,10,24,.94); border: 2px solid var(--gold); border-radius: 16px; padding: 14px; pointer-events: none; }
@@ -66,6 +68,9 @@
         /* the big screen */
         #tv { position: fixed; inset: 0; z-index: 2; }
         #tv-canvas { width: 100%; height: 100%; display: block; }
+        .clues { background: rgba(20,10,24,.9); border: 2px solid #6dff9a; border-radius: 14px; padding: 10px 14px; text-align: left; color: #fff1dc; }
+        .clues h3 { margin: 0 0 6px; color: #6dff9a; font-size: 1rem; } .clues p { margin: 4px 0; font-weight: 700; } .clues b { color: #ffd36b; }
+        #tv-clues { position: absolute; right: 9vmin; top: 12vmin; width: min(34vw, 54vmin); } #tv-clues .clues h3 { font-size: 3vmin; } #tv-clues .clues p { font-size: 2.4vmin; }
         #tv-hud { position: absolute; left: 2.5vmin; top: 2.5vmin; display: grid; gap: 1vmin; justify-items: start; font-weight: 900; text-shadow: 0 2px 6px #000; }
         #tv-clock { font: 900 11vmin/1 Impact, sans-serif; color: var(--gold); }
         #tv-jump { font-size: 2.8vmin; } #tv-strikes { font-size: 5vmin; } #tv-lamps { flex-direction: column; } #tv-lamps span { font-size: 2.2vmin; background: rgba(0,0,0,.5); }
@@ -74,6 +79,9 @@
         body[data-screen="tv"] #lobby { position: fixed; z-index: 3; right: 2vmin; top: 2vmin; bottom: 12vmin; width: min(42vw, 62vmin); padding: 2vmin; overflow: auto; background: rgba(20,10,24,.9); border: 2px solid var(--line); border-radius: 2vmin; }
         body[data-screen="tv"] #lobby h1 { font-size: 5vmin; }
 
+        #brief { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; background: #140d18; }
+        body.briefing[data-screen="tv"] #lobby, body.briefing #tv-hud, body.briefing #tv-clues, body.briefing #tv-log { display: none !important; }
+        #brief-skip { position: fixed; z-index: 30; right: 12px; bottom: 12px; font-size: .9rem; padding: 9px 14px; min-height: 40px; }
         .audio-togs { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 95; }
         #game-controls { z-index: 95; }
         #game-controls button.off { opacity: .34; filter: grayscale(1); }
@@ -83,7 +91,7 @@
 <body data-screen="menu">
     <main id="menu">
         <h1>The Contraption</h1>
-        <p class="blurb">One of you is shut inside a wheezing time machine. The rest have the instruction manual, and can’t see a thing. Talk fast, or meet the dinosaurs.</p>
+        <p class="blurb">One of you is shut inside a wheezing time machine. The rest have the instruction manual, and can’t see a thing. You are stranded among the dinosaurs, three jumps from home. Talk fast.</p>
         <label>Your name <input id="name" data-save-name maxlength="16" placeholder="Name" autocomplete="off"></label>
         <section class="panel">
             <h2>Play together</h2>
@@ -123,15 +131,17 @@
             <button class="btn" id="enter-vr" hidden>🥽 Step inside in VR</button>
             <button class="btn ghost" id="enter-screen">🖥 Step inside on this screen</button>
         </div>
-        <button class="btn" id="start-btn" hidden>▶ Depart</button>
+        <button class="btn" id="start-btn" hidden>▶ Head for home</button>
         <button class="btn ghost" id="blots-btn" title="With two or more readers, some words are missing from the pages and are on somebody else’s scrap">✂️ Torn-out words: ON</button>
         <p class="note">Missing words are on another reader’s scrap. Needs two or more readers.</p>
+        <button class="btn ghost" id="replay-btn" hidden>🎓 How to play</button>
         <button class="btn ghost" id="leave-btn">Leave</button>
     </section>
 
     <section id="cabin-wrap" hidden>
         <div id="cabin"></div>
         <button class="btn ghost" id="quit-btn">☰ Back</button>
+        <button class="btn" id="skip-btn" hidden>⏭ Skip</button>
         <div id="practice" hidden></div>
         <div id="cabin-hud"></div>
         <div id="log" hidden></div>
@@ -147,10 +157,13 @@
 
     <section id="tv" hidden>
         <canvas id="tv-canvas" aria-label="The time machine, seen from outside"></canvas>
+        <canvas id="brief" aria-label="Professor Ticktock explains how to play" hidden></canvas>
         <div id="tv-hud"><div id="tv-clock"></div><div id="tv-jump"></div><div id="tv-strikes" class="strikes"></div><div id="tv-lamps"></div></div>
+        <div id="tv-clues"></div>
         <div id="tv-log" hidden></div>
     </section>
 
+    <button class="btn" id="brief-skip" hidden>Skip ⏭</button>
     <div id="demo-tag" hidden>Demo <a href="contraption.html">Play it yourself</a></div>
 
     <div class="audio-togs">
@@ -164,9 +177,13 @@
     <script src="p2p.js?v=20261223-de5c0c7"></script>
     <script src="ambient.js?v=20261223-de5c0c7"></script>
     <script src="retro-rooms.js?v=12"></script>
-    <script src="contraption-puzzles.js?v=2"></script>
-    <script src="contraption-play.js?v=3"></script>
-    <script src="contraption-tv.js?v=2"></script>
+    <script src="contraption-puzzles.js?v=4"></script>
+    <script src="contraption-play.js?v=9"></script>
+    <script src="contraption-eras.js?v=4"></script>
+    <script src="contraption-sky.js?v=6"></script>
+    <script src="contraption-interior.js?v=1"></script>
+    <script src="contraption-tv.js?v=10"></script>
+    <script src="contraption-intro.js?v=1"></script>
     <script>
         // Audio flags and the slow pad that ambient.js plays.
         const AMBIENT_CHORDS = [[147, 220, 277], [131, 196, 247], [117, 175, 233], [131, 208, 262]];
@@ -177,6 +194,6 @@
         if (!musicOn) document.getElementById('tog-music').classList.add('off');
         if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
     </script>
-    <script src="contraption.js?v=4"></script>
+    <script src="contraption.js?v=28"></script>
 </body>
 </html>

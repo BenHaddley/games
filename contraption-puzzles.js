@@ -1,9 +1,10 @@
-// The Contraption: ten more faults. Pure but for the drawing, which only ever sees what the operator
+// The Contraption: eleven more faults. Pure but for the drawing, which only ever sees what the operator
 // may see (`see`). Each fault has:
 //   make(r)      a new one           press(f, what)  'move' | 'done' | 'strike' | false (not a control)
 //   see(f)       the machine         cards(f)        the manual, [title, lines, extra]
 //   solve(f)     the right press     wrong(f)        a press that is a strike
 //   layout(s)    where the controls go (metres on a .54 x .66 panel)
+//   clue(f, level)  help when time runs short: 1 where to look, 2 narrower, 3 the answer
 //   screen(g, W, H, s, t) and face(g, W, H, s, what) paint them; tick(s, t) says when to repaint.
 const ContraptionPuzzles = (() => {
     const HUES = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230' };
@@ -43,6 +44,10 @@ const ContraptionPuzzles = (() => {
         see: f => ({ on: f.on }),
         cards: f => f.list.map((c, i) => [`Stars · chart ${i + 1}`, [`If the lit stars look like this, it is ${mark(c.name)}.`, `Press the ${spot(c.home)} square (ringed).`], { grid: { n: 3, on: c.on, ring: c.home } }]),
         solve: f => String(f.answer), wrong: f => String((f.answer + 1) % 9),
+        clue(f, level) {
+            const n = f.list.findIndex(c => c.on.join() === f.on.join());
+            return [`Only star chart ${n + 1} counts.`, `The right square is in the ${spot(f.answer).split(' ')[0]} row.`, `Press the ${spot(f.answer)} square.`][level - 1];
+        },
         layout: () => ({ buttons: Array.from({ length: 9 }, (_, i) => ({ what: String(i), x: (i % 3 - 1) * .15, y: .14 - Math.floor(i / 3) * .15, w: .135, h: .135 })) }),
         face(g, W, H, s, what) { fill(g, W, H, '#14204a'); if (s.on.includes(Number(what))) star(g, W / 2, H / 2, W * .36, '#ffe34a'); else disc(g, W / 2, H / 2, W * .04, '#4a5a8a'); }
     };
@@ -77,6 +82,10 @@ const ContraptionPuzzles = (() => {
         cards: f => COLOURS.map(c => [`Ballast · ${up(c)} crates`, [`A ${up(c)} crate weighs ${mark(NUMBERS[f.weight[c]])}.`, 'Load crates to make exactly the number on the gauge, then pull the cord.']]),
         solve(f) { const want = loading(f), i = f.on.findIndex((v, k) => v !== want[k]); return i < 0 ? 'cord' : String(i); },
         wrong: f => load(f) === f.target ? null : 'cord',
+        clue(f, level) {
+            const want = loading(f), use = f.crates.filter((c, i) => want[i]).map(up);
+            return [`The gauge says MAKE ${f.target}. Swap crate weights and add up.`, `One of the crates to load is ${use[0]}.`, `Load ${use.join(' and ')} and nothing else, then PULL.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .18, w: .4, h: .16 }, buttons: [...row(4, -.04, .12, .16, .13), CORD] }),
         screen(g, W, H, s) { fill(g, W, H, PAPER); text(g, `MAKE ${s.target}`, W / 2, H * .36, H * .42); text(g, `${s.on.filter(Boolean).length} crates loaded`, W / 2, H * .76, H * .2); },
         face(g, W, H, s, what) {
@@ -107,6 +116,10 @@ const ContraptionPuzzles = (() => {
         see: f => ({ code: f.code }),
         cards: f => [0, 1, 2, 3].map(i => [`Signal lamp · page ${i + 1}`, ['The message is four flashes, then a long gap.', ...f.list.slice(i * 2, i * 2 + 2).map(x => `${codeText(x.code)}: press ${up(x.key)}.`)]]),
         solve: f => f.answer, wrong: f => COLOURS.find(c => c !== f.answer),
+        clue(f, level) {
+            const n = f.list.findIndex(x => x.code === f.code);
+            return [`The lamp is flashing: ${codeText(f.code)}.`, `That message is on signal page ${Math.floor(n / 2) + 1}.`, `Press ${up(f.answer)}.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .12, w: .34, h: .26 }, buttons: row(4, -.14, .12, .13, .13, i => COLOURS[i]) }),
         screen(g, W, H, s, t) { fill(g, W, H, '#201828'); const on = lampAt(s.code, t); disc(g, W / 2, H * .48, H * .34, on ? '#fff6b0' : '#4a4030'); if (on) disc(g, W / 2, H * .48, H * .22, '#fff'); text(g, 'INCOMING', W / 2, H * .91, H * .12, '#ffd36b'); },
         tick: (s, t) => lampAt(s.code, t) ? '1' : '0',
@@ -141,6 +154,9 @@ const ContraptionPuzzles = (() => {
         see: f => ({ seq: f.seq, badge: f.badge, done: f.done }),
         cards: f => BADGES.map(b => [`Copycat lamps · ${up(b)} badge`, [`If the badge is a ${up(b)}, do NOT copy the lamps. ` + COLOURS.map((c, i) => `For ${up(c)} press ${i ? up(f.table[b][c]) : mark(f.table[b][c])}`).join('. ') + '.', 'Three flashes, three presses, in order.']]),
         solve: f => f.answer[f.done], wrong: f => COLOURS.find(c => c !== f.answer[f.done]),
+        clue(f, level) {
+            return [`Only the ${up(f.badge)} badge page counts. Do not just copy!`, `The first press is ${up(f.answer[0])}.`, `Press ${f.answer.map(up).join(', then ')}.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .13, w: .34, h: .24 }, buttons: row(4, -.14, .12, .13, .13, i => COLOURS[i]) }),
         screen(g, W, H, s, t) {
             fill(g, W, H, '#201828');
@@ -168,6 +184,10 @@ const ContraptionPuzzles = (() => {
         see: f => ({ word: f.word, labels: f.labels }),
         cards: f => [0, 1, 2, 3].map(i => [`Tickets · page ${i + 1}`, ['SPELLING matters: make the operator spell the ticket.', ...f.list.slice(i * 3, i * 3 + 3).map(x => `${x.word} (${x.meaning}): ${CORNERS[x.to]}.`)]]),
         solve: f => String(f.answer), wrong: f => String((f.answer + 1) % 4),
+        clue(f, level) {
+            const n = f.list.findIndex(x => x.word === f.word);
+            return [`The ticket is spelled ${f.word.split('').join('-')}.`, `It is on tickets page ${Math.floor(n / 3) + 1}.`, `Press the ${CORNERS[f.answer]} button.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .17, w: .42, h: .17 }, buttons: [0, 1, 2, 3].map(i => ({ what: String(i), x: i % 2 ? .12 : -.12, y: i < 2 ? -.04 : -.2, w: .19, h: .12 })) }),
         screen(g, W, H, s) { fill(g, W, H, PAPER); text(g, s.word, W / 2, H / 2, H * .5, INK, W * .9); },
         face(g, W, H, s, what) { fill(g, W, H, '#e9dcc0'); text(g, s.labels[what], W / 2, H / 2, H * .45); }
@@ -193,6 +213,9 @@ const ContraptionPuzzles = (() => {
         see: f => ({ flag: f.flag, at: f.at, start: f.start }),
         cards: f => COLOURS.map(c => [`Compass · ${up(c)} flag`, [`If the flag is ${up(c)}: ${TURNS[f.table[c]][0].replace(/[A-Z]{5,}/, w => mark(w))}.`, 'The little dot shows where the needle started. Then pull the cord.']]),
         solve: f => f.at === f.answer ? 'cord' : 'right', wrong: f => f.at === f.answer ? null : 'cord',
+        clue(f, level) {
+            return [`The flag is ${up(f.flag)}: only that compass page counts.`, `For ${up(f.flag)}: ${TURNS[f.table[f.flag]][0]}.`, `Point the needle ${up(WAYS[f.answer])}, then PULL.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .13, w: .34, h: .3 }, buttons: [{ what: 'left', x: -.12, y: -.1, w: .19, h: .12 }, { what: 'right', x: .12, y: -.1, w: .19, h: .12 }, CORD] }),
         screen(g, W, H, s) {
             fill(g, W, H, PAPER);
@@ -245,6 +268,11 @@ const ContraptionPuzzles = (() => {
         cards: f => [...f.maps.map(m => [`Marsh · ${up(m.lamp)} lantern`, [`If the lantern is ${up(m.lamp)}, only the DARK stones on this map are safe.`, 'Guide the hat to the flag, one step at a time.'], { grid: { n: 4, on: m.safe, ring: null } }]),
             ['Marsh · a warning', ['Every other stone is BOG: a strike.', 'The top of the map is the way the UP arrow goes.']]],
         solve: f => route(f), wrong: f => Object.keys(STEPS).find(w => { const to = move(f.at, w); return to >= 0 && !f.safe.includes(to); }) || null,
+        clue(f, level) {
+            const walk = [], g = { ...f };                   // the whole way from where the hat stands
+            while (g.at !== g.goal && walk.length < 16) { const way = route(g); if (!way) break; walk.push(up(way)); g.at = move(g.at, way); }
+            return [`Only the ${up(f.lamp)} lantern map counts.`, `The next step is ${walk[0]}.`, `Step ${walk.join(', ')}.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .12, w: .34, h: .34 }, buttons: row(4, -.14, .12, .13, .13, i => ['left', 'up', 'down', 'right'][i]) }),
         screen(g, W, H, s) {
             fill(g, W, H, '#2f4a2a');
@@ -296,6 +324,10 @@ const ContraptionPuzzles = (() => {
         see: f => ({ done: f.done }),
         cards: f => f.texts.map((t, i) => [`Tea · note ${i + 1} of ${f.texts.length}`, [t, 'All four go in, once each. You need EVERY note.']]),
         solve: f => String(f.answer[f.done.length]), wrong: f => String([0, 1, 2, 3].find(i => i !== f.answer[f.done.length] && !f.done.includes(i))),
+        clue(f, level) {
+            const names = f.answer.map(i => JARS[i][0]);
+            return [`The first thing in the pot is ${names[0]}.`, `Start with ${names[0]}, then ${names[1]}.`, `In this order: ${names.join(', ')}.`][level - 1];
+        },
         layout: () => ({ screen: { x: 0, y: .17, w: .42, h: .14 }, buttons: row(4, -.08, .12, .24, .13) }),
         screen(g, W, H, s) { fill(g, W, H, PAPER); text(g, 'BREW IN ORDER', W / 2, H * .3, H * .24); text(g, s.done.map(i => JARS[i][0]).join(' › ') || 'the pot is empty', W / 2, H * .7, H * .2, INK, W * .94); },
         face(g, W, H, s, what) {
@@ -334,6 +366,10 @@ const ContraptionPuzzles = (() => {
         see: f => ({ folk: f.folk }),
         cards: f => f.texts.map((t, i) => [`Stowaway · clue ${i + 1} of 4`, [t, 'Only one face fits all four clues. Press it to put them ashore.']]),
         solve: f => String(f.answer), wrong: f => String((f.answer + 1) % 6),
+        clue(f, level) {
+            const c = f.clue, hat = `${up(c.hat)} hat`, scarf = `${up(c.scarf)} scarf`;
+            return [`Look for a ${hat} first.`, `${hat}, ${scarf}, ${c.specs ? 'glasses' : 'no glasses'}, ${c.tash ? 'a moustache' : 'no moustache'}.`, `Press the ${f.answer < 3 ? 'top' : 'bottom'} row, ${['left', 'middle', 'right'][f.answer % 3]} face.`][level - 1];
+        },
         layout: () => ({ buttons: Array.from({ length: 6 }, (_, i) => ({ what: String(i), x: (i % 3 - 1) * .17, y: i < 3 ? .11 : -.13, w: .155, h: .22 })) }),
         face(g, W, H, s, what) {
             const p = s.folk[what];
@@ -372,6 +408,10 @@ const ContraptionPuzzles = (() => {
             ['Cogs · the COPYCAT rule', [`If two or more hubs are the SAME colour, every one of those cogs points ${mark(POINTS[f.twin])} instead.`, 'This beats the other cog pages.']]],
         solve(f) { const i = f.at.findIndex((v, k) => v !== f.answer[k]); return i < 0 ? 'cord' : String(i); },
         wrong: f => f.at.every((v, i) => v === f.answer[i]) ? null : 'cord',
+        clue(f, level) {
+            const twins = new Set(f.hubs).size < 3, all = f.answer.map((v, i) => `${PLACE[i]} ${up(POINTS[v])}`).join(', ');
+            return [twins ? 'Two hubs match: find the COPYCAT rule.' : 'No two hubs match: each cog has its own page.', `The ${PLACE[0]} cog must point ${up(POINTS[f.answer[0]])}.`, `Point them: ${all}. Then PULL.`][level - 1];
+        },
         layout: () => ({ buttons: [...row(3, .06, .16, .22, .175), CORD] }),
         face(g, W, H, s, what) {
             if (what === 'cord') return cordFace(g, W, H);
@@ -384,6 +424,64 @@ const ContraptionPuzzles = (() => {
         }
     };
 
-    return { stars, ballast, signal, copycat, tickets, compass, marsh, tea, stowaway, cogworks };
+    // ── the word tray ────────────────────────────────────────────────────────
+    // A 4 x 4 tray of letters. The lamp's colour says whose riddle counts; the word is traced letter to touching letter.
+    const RIDDLES = [['KETTLE', 'it boils the water'], ['CANDLE', 'a light made of wax'], ['ANCHOR', 'it holds a ship still'], ['PILLOW', 'your head rests on it'],
+        ['BUTTON', 'it fastens a coat'], ['CARROT', 'an orange thing that grows underground'], ['LADDER', 'you climb it to reach the roof'], ['ROCKET', 'it flies to the moon'],
+        ['DRAGON', 'it breathes fire'], ['BRIDGE', 'it takes you over a river'], ['TEAPOT', 'it pours a cuppa'], ['HAMMER', 'it hits nails'],
+        ['SPIDER', 'eight legs and a web'], ['CHEESE', 'mice are said to love it'], ['WINDOW', 'you look out of it'], ['PENCIL', 'you write with it and can rub it out']];
+    const touching = (a, b) => a !== b && Math.abs(a % 4 - b % 4) <= 1 && Math.abs(Math.floor(a / 4) - Math.floor(b / 4)) <= 1;
+    function trail(r, n) {                                     // n touching squares, none used twice
+        for (;;) {
+            const path = [whole(r, 16)];
+            while (path.length < n) {
+                const next = Array.from({ length: 16 }, (_, i) => i).filter(i => touching(path[path.length - 1], i) && !path.includes(i));
+                if (!next.length) break;
+                path.push(pick(r, next));
+            }
+            if (path.length === n) return path;
+        }
+    }
+    const spelt = f => f.chain.map(i => f.letters[i]).join('');
+    const tray = {
+        name: 'The Word Tray', short: 'the word tray', thing: 'WORD TRAY',
+        make(r) {
+            const words = mix(r, RIDDLES).slice(0, 4), list = COLOURS.map((colour, i) => ({ colour, word: words[i][0], riddle: words[i][1] })), here = pick(r, list);
+            const path = trail(r, here.word.length), letters = Array.from({ length: 16 }, () => pick(r, 'AAEEEIIOOURRSSTTLNNDCMPBGHKWY'.split('')));
+            path.forEach((cell, i) => { letters[cell] = here.word[i]; });
+            return { list, lamp: here.colour, answer: here.word, path, letters, chain: [] };
+        },
+        press(f, what) {
+            if (what === 'cord') return spelt(f) === f.answer ? 'done' : 'strike';
+            if (!/^(\d|1[0-5])$/.test(what)) return false;
+            const i = Number(what), at = f.chain.indexOf(i), last = f.chain[f.chain.length - 1];
+            if (at >= 0) f.chain = f.chain.slice(0, at === f.chain.length - 1 ? at : at + 1);        // tap again to take it back
+            else f.chain = last === undefined || touching(last, i) ? [...f.chain, i] : [i];         // too far away: start afresh there
+            return 'move';
+        },
+        see: f => ({ letters: f.letters, lamp: f.lamp, chain: f.chain }),
+        cards: f => f.list.map(c => [`Word tray · ${up(c.colour)} lamp`, [`If the tray's lamp is ${up(c.colour)}, the word is: ${c.riddle}.`,
+            `It has ${mark(NUMBERS[c.word.length])} letters.`, 'Each letter must touch the last one, corners count. Then pull the cord.']]),
+        solve(f) {
+            let k = 0; while (k < f.chain.length && f.chain[k] === f.path[k]) k++;
+            if (f.chain.length > k) return String(k ? f.path[k - 1] : f.chain[f.chain.length - 1]);
+            return k === f.path.length ? 'cord' : String(f.path[k]);
+        },
+        wrong: f => spelt(f) === f.answer ? null : 'cord',
+        clue(f, level) {
+            return [`The lamp is ${up(f.lamp)}: only that riddle counts.`, `The word starts with ${f.answer[0]} and has ${f.answer.length} letters.`, `The word is ${f.answer}. Then PULL.`][level - 1];
+        },
+        layout: () => ({ screen: { x: 0, y: .267, w: .5, h: .09 }, buttons: [...Array.from({ length: 16 }, (_, i) => ({ what: String(i), x: (i % 4 - 1.5) * .133, y: .16 - Math.floor(i / 4) * .113, w: .12, h: .1 })), { ...CORD, y: -.289, h: .1 }] }),
+        screen(g, W, H, s) { fill(g, W, H, PAPER); disc(g, H * .6, H / 2, H * .32, HUES[s.lamp]); text(g, up(s.lamp), H * .6, H / 2, H * .17, '#fff'); text(g, s.chain.map(i => s.letters[i]).join('') || 'FIND THE WORD', W * .58, H / 2, H * .42, INK, W * .72); },
+        face(g, W, H, s, what) {
+            if (what === 'cord') return cordFace(g, W, H);
+            const i = Number(what), at = s.chain.indexOf(i);
+            fill(g, W, H, at < 0 ? PAPER : at === s.chain.length - 1 ? '#ffd36b' : '#e0a94a');
+            text(g, s.letters[i], W / 2, H * .54, H * .62);
+            if (at >= 0) text(g, String(at + 1), W * .18, H * .2, H * .2);
+        }
+    };
+
+    return { stars, ballast, signal, copycat, tickets, compass, marsh, tea, stowaway, cogworks, tray };
 })();
 if (typeof module !== 'undefined') module.exports = ContraptionPuzzles;

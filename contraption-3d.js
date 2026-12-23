@@ -40,18 +40,86 @@ const box = (w, h, d, material, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d),
 const cyl = (r, len, material, x, y, z, seg = 20) => mesh(new THREE.CylinderGeometry(r, r, len, seg), material, x, y, z);
 const ball = (r, material, x, y, z) => mesh(new THREE.SphereGeometry(r, 20, 14), material, x, y, z);
 
-function makeDino() {
-    const d = new THREE.Group(), skin = mat(0x4f8a3c, { metalness: 0 });
-    d.add(box(1.6, .9, .8, skin, 0, 0, 0));
-    const neck = box(.45, 1.1, .45, skin, .75, .7, 0); neck.rotation.z = -.45; d.add(neck);
-    const head = new THREE.Group(); head.position.set(1.25, 1.3, 0); d.add(head);
-    head.add(box(.8, .4, .5, skin, .1, .05, 0), box(.7, .13, .42, skin, .12, -.3, 0));
-    for (let i = 0; i < 6; i++) head.add(mesh(new THREE.ConeGeometry(.035, .13, 6), mat(0xfff6dd), -.15 + i * .11, -.19, .2));
-    for (const z of [-.2, .2]) head.add(ball(.07, mat(0xffe34a, { emissive: 0x665500 }), .15, .18, z * 1.3), ball(.03, mat(0x111111), .19, .18, z * 1.55));
-    const tail = mesh(new THREE.ConeGeometry(.35, 1.6, 10), skin, -1.45, .1, 0); tail.rotation.z = Math.PI / 2; d.add(tail);
-    for (const x of [-.4, .4]) d.add(box(.3, .8, .35, skin, x, -.8, .1));
-    d.userData.head = head;
-    return d;
+// ── the inside of the machine: everything round the operator ─────────────────
+// Kept darker and softer than the stations, so what has to be pressed still stands out.
+function painting(w, h, paint) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    paint(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return t;
+}
+const dot = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+const stroke = (g, c, wide, path) => { g.strokeStyle = c; g.lineWidth = wide; g.lineCap = 'round'; g.beginPath(); path(); g.stroke(); };
+// a wall 3.2 m wide and 3 m high, at 320 dots to the metre
+function wallPicture(g, w, h, { gauges, windows = [[72, 448], [576, 952]], band }, t) {
+    const Inside = ContraptionInterior, [dim, bright] = t.trim;
+    g.fillStyle = t.plate[1]; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 256) for (let y = 0; y < 640; y += 213) {          // riveted copper plates
+        const f = g.createLinearGradient(x, y, x + 256, y + 213); f.addColorStop(0, t.plate[0]); f.addColorStop(1, t.plate[1]);
+        g.fillStyle = f; g.fillRect(x + 5, y + 5, 246, 203);
+        for (const [dx, dy] of [[20, 20], [128, 18], [236, 20], [20, 193], [128, 195], [236, 193]]) { dot(g, x + dx, y + dy, 7, t.plate[1]); dot(g, x + dx - 2, y + dy - 2, 4, bright); }
+    }
+    for (let x = 64, i = 0; x < w; x += 128, i++) Inside.motif(g, t, x, 75, 92, i);        // a frieze along the top
+    g.fillStyle = t.wood[0]; g.fillRect(0, 640, w, h - 640);                          // the panelling below
+    for (let x = 0, i = 0; x < w; x += 128, i++) {
+        g.fillStyle = t.wood[1]; g.fillRect(x, 640, 6, h - 640); g.strokeStyle = dim; g.lineWidth = 5; g.strokeRect(x + 16, 668, 102, h - 690);
+        Inside.motif(g, t, x + 67, 742, 92, i);
+    }
+    g.fillStyle = dim; g.fillRect(0, 628, w, 22); g.fillStyle = bright; g.fillRect(0, 628, w, 5);
+    for (const [x, y, r, turn] of gauges) {
+        dot(g, x, y, r + 14, dim); dot(g, x, y, r + 4, t.wood[1]); dot(g, x, y, r, '#f3e6c4');
+        for (let i = 0; i <= 8; i++) { const a = 2.4 + i * .58; stroke(g, '#1c1220', 4, () => { g.moveTo(x + Math.cos(a) * r * .72, y + Math.sin(a) * r * .72); g.lineTo(x + Math.cos(a) * r * .9, y + Math.sin(a) * r * .9); }); }
+        stroke(g, '#c0392b', 7, () => { g.moveTo(x, y); g.lineTo(x + Math.cos(turn) * r * .7, y + Math.sin(turn) * r * .7); }); dot(g, x, y, 8, '#1c1220');
+    }
+    const shade = g.createLinearGradient(0, 0, 0, h); shade.addColorStop(0, 'rgba(10,4,14,.45)'); shade.addColorStop(.4, 'rgba(10,4,14,0)'); shade.addColorStop(1, 'rgba(10,4,14,.4)');
+    g.fillStyle = shade; g.fillRect(0, 0, w, h);
+    if (band) {                                     // one wide pane right across, arched like the side windows
+        const [top, bottom] = band, rise = 122, half = w / 2 - 40;
+        const pane = () => { g.moveTo(40, bottom); g.lineTo(40, top + rise); g.ellipse(w / 2, top + rise, half, rise, 0, Math.PI, 0); g.lineTo(w - 40, bottom); g.closePath(); };
+        g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); pane(); g.fill(); g.globalCompositeOperation = 'source-over';
+        stroke(g, dim, 16, pane); stroke(g, bright, 4, pane);
+    }
+    // the windows: arches cut clean through, so the view outside shows, then framed in brass
+    for (const [left, right] of windows) {
+        const r = (right - left) / 2, arch = () => { g.moveTo(left, 612); g.lineTo(left, 150 + r * .6); g.ellipse(left + r, 150 + r * .6, r, r * .6, 0, Math.PI, 0); g.lineTo(right, 612); g.closePath(); };
+        g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); arch(); g.fill(); g.globalCompositeOperation = 'source-over';
+        stroke(g, dim, 16, arch); stroke(g, bright, 4, arch);
+        stroke(g, dim, 9, () => { g.moveTo(left + r, 150); g.lineTo(left + r, 612); g.moveTo(left, 400); g.lineTo(right, 400); });
+    }
+}
+function floorPicture(g, w, h, t) {
+    for (let i = 0, y = 0; y < h; y += 64, i++) {
+        g.fillStyle = t.floor[i % 3]; g.fillRect(0, y, w, 62);
+        g.fillStyle = t.wood[1]; g.fillRect(0, y + 62, w, 2);
+        for (let x = (i * 137) % 256; x < w; x += 340) { g.fillRect(x, y, 4, 62); dot(g, x + 18, y + 14, 4, t.trim[0]); dot(g, x + 18, y + 48, 4, t.trim[0]); }
+    }
+    for (const [r, wide] of [[190, 26], [150, 8]]) stroke(g, t.trim[0], wide, () => g.arc(w / 2, h / 2, r, 0, 7));
+    ContraptionInterior.motif(g, t, w / 2, h / 2, 220, 1);
+}
+function roofPicture(g, w, h, t) {
+    const f = g.createRadialGradient(w / 2, h / 2, 100, w / 2, h / 2, w * .7); f.addColorStop(0, t.glass[0]); f.addColorStop(1, t.glass[1]);
+    g.fillStyle = f; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2, x = w / 2 + Math.cos(a) * w, y = h / 2 + Math.sin(a) * h;
+        stroke(g, t.trim[0], 24, () => { g.moveTo(w / 2, h / 2); g.lineTo(x, y); });
+        for (let k = .2; k < .72; k += .1) dot(g, w / 2 + Math.cos(a) * w * k, h / 2 + Math.sin(a) * h * k, 6, t.trim[1]);
+    }
+    g.globalCompositeOperation = 'destination-out';                  // glass between the ribs
+    for (let i = 0; i < 12; i++) for (const [inner, outer] of [[60, 190], [232, 370], [412, 505]]) {
+        const a = i / 12 * Math.PI * 2 + .07, b = (i + 1) / 12 * Math.PI * 2 - .07;
+        g.beginPath(); g.arc(w / 2, h / 2, outer, a, b); g.arc(w / 2, h / 2, inner, b, a, true); g.closePath(); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (const r of [210, 390]) stroke(g, t.trim[0], 20, () => g.arc(w / 2, h / 2, r, 0, 7));
+}
+function gear(r, teeth, color) {
+    const s = new THREE.Shape(), n = teeth * 4;
+    for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, k = i % 4 < 2 ? r : r * .82; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * k, Math.sin(a) * k); }
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; s.holes.push(new THREE.Path().absarc(Math.cos(a) * r * .44, Math.sin(a) * r * .44, r * .17, 0, Math.PI * 2, true)); }
+    const g = new THREE.Group();
+    g.add(mesh(new THREE.ExtrudeGeometry(s, { depth: .03, bevelEnabled: false }), mat(color, { metalness: .5 })));
+    const hub = cyl(r * .13, .05, mat(IRON), 0, 0, .03); hub.rotation.x = Math.PI / 2; g.add(hub);
+    return g;
 }
 
 export function createCabin(container, { onControl, onPress = () => {}, onSession = () => {}, onTick = () => {} }) {
@@ -64,24 +132,129 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     const scene = new THREE.Scene(); scene.background = new THREE.Color(0x140d18);
     const camera = new THREE.PerspectiveCamera(65, 1, .05, 60);
     camera.position.set(0, 1.55, .25);
-    scene.add(new THREE.HemisphereLight(0xffe9c8, 0x2a1c30, 1.6));
+    const air = new THREE.HemisphereLight(0xffe9c8, 0x2a1c30, 1.6); scene.add(air);
     const lamp = new THREE.PointLight(0xffc27a, 3.5, 8); lamp.position.set(0, 2.3, .2); scene.add(lamp);
 
     // the cabin is built round a standing adult's eyes (1.55 m) and moved to fit whoever is inside
     const cabin = new THREE.Group(); scene.add(cabin);
-    cabin.add(box(4, .1, 4, mat(WOOD), 0, -.05, 0));
-    const wall = mat(0x3d2a3a, { metalness: .1 });
-    cabin.add(box(.1, 3, 3.2, wall, -1.6, 1.5, 0), box(.1, 3, 3.2, wall, 1.6, 1.5, 0), box(3.2, 3, .1, wall, 0, 1.5, 1.6));
-    // the back wall has a round window in it: top, bottom and sides
-    cabin.add(box(3.2, .5, .1, wall, 0, 2.75, -1.5), box(3.2, 1.75, .1, wall, 0, .87, -1.5), box(1.2, .75, .1, wall, -1, 2.12, -1.5), box(1.2, .75, .1, wall, 1, 2.12, -1.5));
-    const rim = mesh(new THREE.TorusGeometry(.46, .05, 12, 40), mat(BRASS), 0, 2.12, -1.45); cabin.add(rim);
-    // outside: a swirl of stars, or a jungle with a visitor
-    const stars = new THREE.Group(); stars.position.set(0, 2.12, -4); cabin.add(stars);
-    for (let i = 0; i < 160; i++) { const a = i * 2.4, rr = .15 + (i % 40) * .06; stars.add(ball(.02, new THREE.MeshBasicMaterial({ color: [0xffffff, 0x9fd4ff, 0xffd36b][i % 3] }), Math.cos(a) * rr, Math.sin(a) * rr, -(i % 7) * .2)); }
-    const jungle = new THREE.Group(); jungle.visible = false; cabin.add(jungle);
-    jungle.add(mesh(new THREE.PlaneGeometry(9, 6), new THREE.MeshBasicMaterial({ color: 0x9fd8e8 }), 0, 2.2, -5));
-    for (let i = 0; i < 14; i++) jungle.add(mesh(new THREE.ConeGeometry(.45, 2.2, 7), mat(i % 2 ? 0x2f6b35 : 0x3e8441), -3 + i * .46, 1.1 + (i % 3) * .15, -4.2 - (i % 2) * .4));
-    const dino = makeDino(); dino.scale.setScalar(.55); dino.position.set(-.45, 1.55, -2.6); jungle.add(dino);
+    // Everything painted can be painted again in the look of wherever we are (contraption-interior.js).
+    const sheets = [], trims = [];          // trims: metalwork that takes the place's colour
+    let look = ContraptionInterior.of('dino'), lookName = 'dino';
+    function painted_(w, h, paint) {
+        const map = painting(w, h, g => paint(g, w, h, look));
+        sheets.push({ map, paint }); return map;
+    }
+    const skin = (paint, extra) => mat(0xffffff, { map: painted_(1024, 960, (g, w, h, t) => wallPicture(g, w, h, extra, t)), metalness: .1, alphaTest: .5, ...paint });
+    cabin.add(box(4, .1, 4, mat(0xffffff, { map: painted_(1024, 1024, floorPicture), metalness: .05 }), 0, -.05, 0));
+    cabin.add(box(.1, 3, 3.2, skin({}, { gauges: [[512, 330, 46, 4]] }), -1.6, 1.5, 0),
+        box(.1, 3, 3.2, skin({}, { gauges: [[512, 260, 36, 3.4], [512, 390, 46, 5.6]] }), 1.6, 1.5, 0),
+        box(3.2, 3, .1, skin({}, { gauges: [[512, 340, 50, 4.9]] }), 0, 1.5, 1.6));
+    const roof = box(3.3, .1, 3.3, new THREE.MeshBasicMaterial({ map: painted_(1024, 1024, roofPicture), alphaTest: .5 }), 0, 3.05, 0); cabin.add(roof);
+    const wall = skin({}, { gauges: [], windows: [], band: [150, 612] });   // glass from the panelling up to an arch as high as the side windows'
+    // gears on the walls: they race while we travel and tick over once we have arrived
+    const gears = [[-1.53, 2.05, -.55, .3, 14, BRASS, 1], [-1.53, 1.63, -.2, .17, 9, 0x9a6a3a, -1.75], [-1.53, .9, .7, .24, 12, IRON, .8],
+        [1.53, 2.15, .35, .34, 16, 0x9a6a3a, -1], [1.53, 1.72, .72, .18, 10, BRASS, 1.9], [1.53, 1, -.75, .22, 11, IRON, -.9]].map(([x, y, z, r, teeth, color, speed]) => {
+        const g = gear(r, teeth, color); trims.push(g.children[0].material); g.position.set(x, y, z); g.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+        cabin.add(g);
+        return { wheel: g.children[0], speed };
+    });
+    // the wall facing the operator: one big pane above the panelling, the dashboard plates hung in front of it
+    cabin.add(box(3.2, 3, .1, wall, 0, 1.5, -1.5));
+    // Outside: one lit world (contraption-sky.js), seen through the windows and the glass roof.
+    // It is drawn into a picture which a sphere round the cabin just shows. That keeps the cost the same in a headset.
+    const Sky = ContraptionSky;
+    const glyphs = new THREE.CanvasTexture(Sky.glyphSheet()); glyphs.wrapS = glyphs.wrapT = THREE.RepeatWrapping;
+    const uniforms = { uTime: { value: 0 }, uScene: { value: 0 }, uDest: { value: 0 }, uPeep: { value: 0 }, uAspect: { value: 1 }, uMode: { value: 0 }, uGlyphs: { value: glyphs } };
+    const painterScene = new THREE.Scene(), flat = new THREE.Camera();
+    const quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms, vertexShader: Sky.VERT, fragmentShader: Sky.FRAG, depthTest: false, depthWrite: false }));
+    quadMesh.frustumCulled = false; painterScene.add(quadMesh);
+    const target = (w, h) => new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+    const shows = (side) => new THREE.ShaderMaterial({ side, uniforms: { map: { value: null }, light: { value: 1 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform sampler2D map; uniform float light; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(map, vUv).rgb * light, 1.0); }' });
+    // two pictures, so one is never shown half painted
+    const round = { pics: [target(2048, 1024), target(2048, 1024)], mat: shows(THREE.BackSide), front: 0, strip: 0 };
+    cabin.add(mesh(new THREE.SphereGeometry(12, 48, 24), round.mat, 0, 1.55, 0));
+    function paint(pic, scene, mode, progress, time, strip = -1, strips = 4) {
+        const v = Sky.settings(scene, progress), xr = renderer.xr.enabled, was = renderer.getRenderTarget();
+        for (const k in v) uniforms[k].value = v[k];
+        uniforms.uMode.value = mode; uniforms.uTime.value = time;
+        pic.scissorTest = strip >= 0;
+        if (strip >= 0) pic.scissor.set(strip * pic.width / strips, 0, pic.width / strips, pic.height);
+        renderer.xr.enabled = false; renderer.setRenderTarget(pic);
+        renderer.render(painterScene, flat);
+        renderer.setRenderTarget(was); renderer.xr.enabled = xr;
+    }
+    let skyKey = '', clockNow = 0, skyTime = 0, lastPhase = '';
+    // A device that cannot keep up gets one small still picture of each place instead of a moving one.
+    let lite = false, slow = 0;
+    function goLite() {
+        lite = true;
+        for (const pic of round.pics) pic.setSize(512, 256);
+        skyKey = '';
+    }
+    if (Sky.weak(renderer.getContext())) goLite();
+    function surround(dt, still) {
+        if (!lite) { slow = dt >= .09 ? slow + 1 : 0; if (slow >= 20) goLite(); }
+        still ||= lite;
+        if (!still) clockNow += dt;
+        const now = still ? 3 : clockNow;
+        const view = ContraptionEras.skyFor(state), key = view.name + (view.to || '');
+        if (key !== skyKey) {                                 // somewhere new: all at once, then fade up
+            skyKey = key; round.strip = 0;
+            paint(round.pics[round.front], view, 0, 0, now);
+            round.mat.uniforms.map.value = round.pics[round.front].texture;
+            round.mat.uniforms.light.value = still ? .85 : 0;
+        }
+        const light = round.mat.uniforms.light;
+        light.value = Math.min(.85, light.value + dt * 1.4);
+        if (!still) {                                         // a strip a frame (thinner in a headset), then swap
+            const strips = session ? 8 : 4;
+            if (!round.strip) skyTime = now;
+            paint(round.pics[1 - round.front], view, 0, 0, skyTime, round.strip, strips);
+            if (++round.strip >= strips) { round.strip = 0; round.front = 1 - round.front; round.mat.uniforms.map.value = round.pics[round.front].texture; }
+        }
+    }
+
+    function redecorate() {
+        const name = ContraptionEras.skyFor(state).name;
+        if (name === lookName) return;
+        lookName = name; look = ContraptionInterior.of(name);
+        for (const { map, paint } of sheets) { const c = map.image, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); paint(g, c.width, c.height, look); map.needsUpdate = true; }
+        for (const m of trims) m.color.set(look.trim[0]);
+        lamp.color.setHex(look.lamp); air.color.setHex(look.lamp).lerp(new THREE.Color(0xffffff), .5);
+    }
+
+    for (const m of trims) m.color.set(look.trim[0]);
+    lamp.color.setHex(look.lamp);
+
+    // the dashboard: two brass plates in front of the glass, WHEN on the left and WHERE on the right
+    const plates = [-1, 1].map(side => { const p = canvasPanel(.8, .26, 640, 208); p.mesh.position.set(side, 1.56, -1.44); p.side = side; cabin.add(p.mesh); return p; });
+    let dashKey = '';
+    function placePlates() {                  // as far apart as the screen lets them be seen
+        const half = session ? 2 : Math.tan(camera.fov * Math.PI / 360) * camera.aspect * (camera.position.z + 1.44);
+        const room = half * (camera.aspect < 1 ? .76 : .97);        // a narrow screen has buttons down its side
+        const size = Math.min(1, room / .82), x = Math.min(1, Math.max(.41 * size, room - .4 * size));
+        for (const p of plates) { p.mesh.position.x = p.side * x; p.mesh.scale.setScalar(size); }
+    }
+    function showDash() {
+        placePlates();
+        const r = ContraptionEras.readout(state), key = r.when + r.where + r.next;
+        if (key === dashKey) return;
+        dashKey = key;
+        const [next, left = ''] = r.next.split(' · ');           // "Next stop: …" and "mend 2 more"
+        [['WHEN ARE WE?', r.when, left, '#6dff9a'], ['WHERE ARE WE?', r.where.toUpperCase(), next, '#ffd36b']].forEach(([caption, text, foot, colour], i) => {
+            const { g, w, h } = plates[i];
+            g.clearRect(0, 0, w, h);
+            g.fillStyle = '#c89b3c'; g.beginPath(); g.roundRect(0, 0, w, h, 30); g.fill();
+            g.fillStyle = '#1c1220'; g.beginPath(); g.roundRect(10, 10, w - 20, h - 20, 22); g.fill();
+            g.textBaseline = 'middle'; g.textAlign = 'center';
+            g.fillStyle = '#b9a7c8'; g.font = '800 30px Trebuchet MS, sans-serif'; g.fillText(caption, w / 2, 45);
+            g.fillStyle = colour; g.font = '900 68px Trebuchet MS, sans-serif'; g.fillText(text, w / 2, 112, w - 50);
+            g.fillStyle = '#fff1dc'; g.font = '800 32px Trebuchet MS, sans-serif'; g.fillText(foot, w / 2, 172, w - 40);
+            plates[i].refresh();
+        });
+    }
 
     const sign = canvasPanel(1.15, .3, 920, 240); sign.mesh.position.set(0, 2.62, -1.3); sign.mesh.rotation.x = .2; cabin.add(sign.mesh);
     const notes = canvasPanel(.62, .84, 620, 840); notes.mesh.position.set(1.15, 1.5, -.35); notes.mesh.rotation.y = -1.15; notes.mesh.visible = false; cabin.add(notes.mesh);
@@ -100,8 +273,14 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     // the great cord: departing, and leaving again after home
     const cordStand = new THREE.Group(); cordStand.position.set(0, 1.25, -.62); cabin.add(cordStand);
     const goKnob = new THREE.Group(); goKnob.add(ball(.075, mat(0xe5484d, { emissive: 0x551010 }), 0, 0, 0), cyl(.008, .5, mat(BRASS), 0, .3, 0, 8));
-    const goText = label('PULL TO DEPART', .36, .06); goText.position.y = -.14; cordStand.add(goKnob, goText);
+    const goText = label('PULL TO GET HOME', .38, .06); goText.position.y = -.14; cordStand.add(goKnob, goText);
+    const againText = label('PULL FOR A NEW ADVENTURE', .5, .06); againText.position.y = -.14; cordStand.add(againText);   // once home
     control('depart', goKnob, .3, .3, .18);
+    // practice in a headset: a way past a puzzle (on a screen it is an ordinary button)
+    const skipper = new THREE.Group(); skipper.position.set(0, .74, -.6); skipper.visible = false; cabin.add(skipper);
+    skipper.add(box(.24, .07, .04, mat(BRASS)));
+    const skipText = label('SKIP PUZZLE', .22, .05); skipText.position.z = .022; skipper.add(skipText);
+    control('skip', skipper, .3, .12);
 
     // In a headset the stations wrap round you, all within reach. On a flat screen they stand side by
     // side (two by two on a tall one) and the camera backs off far enough to see them all.
@@ -113,10 +292,10 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         list.forEach((g, i) => {
             if (session) {
                 const a = ARCS[n][i] * Math.PI / 180, radius = n > 3 ? .74 : .66;
-                g.position.set(Math.sin(a) * radius, 1.2, .1 - Math.cos(a) * radius); g.rotation.y = -a;
+                g.position.set(Math.sin(a) * radius, 1.1, .1 - Math.cos(a) * radius); g.rotation.y = -a;
             } else {
                 const cols = tall ? 2 : n, rows = Math.ceil(n / cols), col = i % cols, row = Math.floor(i / cols);
-                g.position.set((col - (Math.min(cols, n - row * cols) - 1) / 2) * .57, rows > 1 ? 1.72 - row * .86 : 1.25, -.8);
+                g.position.set((col - (Math.min(cols, n - row * cols) - 1) / 2) * .57, rows > 1 ? 1.52 - row * .86 : 1.05, -.8);
                 g.rotation.y = 0;
             }
         });
@@ -134,7 +313,7 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     }
     function build(list) {
         stations.clear();
-        for (const id of [...controls.keys()]) if (id !== 'depart') controls.delete(id);
+        for (const id of [...controls.keys()]) if (id !== 'depart' && id !== 'skip') controls.delete(id);
         parts = {};
         for (const f of list) {
             const s = station(f.kind), p = parts[f.kind] = { done: s.done };
@@ -259,8 +438,8 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         if (picture.key !== builtKey) { builtKey = picture.key; build(picture.faults || []); }
         const playing = picture.phase === 'jump';
         stations.visible = playing;
-        cordStand.visible = !!picture.canDepart;
-        jungle.visible = picture.phase === 'dino'; stars.visible = !jungle.visible;
+        cordStand.visible = !!picture.canDepart; againText.visible = picture.phase === 'home'; goText.visible = !againText.visible;
+        skipper.visible = !!picture.canSkip && !!session;
         for (const f of picture.faults || []) {
             const p = parts[f.kind]; if (!p) continue;
             p.done.material.color.setHex(f.fixed ? 0x4cff7a : 0x883030); p.done.material.emissive.setHex(f.fixed ? 0x1a9a3a : 0x330000);
@@ -423,7 +602,7 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     function frameScreen() {                  // back off until every station is in view
         const n = stations.visible ? stations.children.length : 0;
         const tall = camera.aspect < 1 && n > 1;
-        const wide = n ? (tall ? 2 : n) * .57 + .06 : 1.3, high = n && tall && n > 2 ? 1.85 : 1.15;
+        const wide = n ? (tall ? 2 : n) * .57 + .06 : 1.3, high = n && tall && n > 2 ? 1.95 : 1.55;      // and the tops of the arched windows
         const half = Math.tan(camera.fov * Math.PI / 360);
         const back = Math.max(wide / 2 / (half * camera.aspect), high / 2 / half);
         camera.position.set(0, 1.55, -.8 + back);
@@ -437,7 +616,11 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
             frameScreen(); camera.rotation.set(pitch - .08, yaw, 0, 'YXZ');
         }
         const still = typeof REDUCED !== 'undefined' && REDUCED;
-        if (!still) stars.rotation.z += dt * .5;
+        redecorate();
+        lamp.intensity = lookName === 'vortex' && !still ? 3.5 + Math.sin(t * 7) * 1.6 : 3.5;      // the time stream throbs
+        surround(dt, still);
+        showDash();
+        if (!still) for (const c of gears) c.wheel.rotation.z += dt * c.speed * (state?.phase === 'jump' || state?.phase === 'dino' ? .9 : .12);
         for (const [id, left] of pressed) { const o = controls.get(id)?.obj; if (o) o.scale.setScalar(left > dt ? .86 : 1); if (left > dt) pressed.set(id, left - dt); else pressed.delete(id); }
         if (parts.levers) for (const a of parts.levers.arms) a.rotation.x += ((a.userData.target ?? 0) - a.rotation.x) * Math.min(1, dt * 14);
         onTick();
@@ -452,7 +635,6 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
             });
             p.wheels.forEach(w => { w.rotation.z = p.fixed ? w.rotation.z : 0; });
         }
-        if (jungle.visible && !still) { dino.userData.head.rotation.z = Math.sin(t * 3) * .18; dino.position.x = -.45 + Math.sin(t * .8) * .35; }
         // the cabin shudders as the pressure runs out
         const worry = state && state.phase === 'jump' && state.time < 30 && !still;
         stations.position.x = worry ? Math.sin(t * 47) * .0025 : 0;
@@ -480,6 +662,8 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         },
         worldOf(id) { const o = controls.get(id)?.hit; if (!o) return null; cabin.updateMatrixWorld(true); const v = o.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
         targets: () => hands.map(h => h.target),
+        get sky() { return skyKey; }, get look() { return lookName; },
+        get dashboard() { return dashKey; },
         pose() {
             const e = new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(tmpQ), 'YXZ'), head = camera.getWorldPosition(new THREE.Vector3());
             const turn = session ? cabin.rotation.y : 0;

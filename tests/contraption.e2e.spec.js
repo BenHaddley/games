@@ -49,7 +49,7 @@ test('practice: clicking the machine works it, all the way home', async ({ page 
 
 test('a room: the TV never sees the machine, the crew read, the operator works', async ({ browser }) => {
     const errors = [];
-    const tv = await open(browser, TV, '/contraption.html', errors);
+    const tv = await open(browser, TV, '/contraption.html?brief=0', errors);
     await tv.locator('#tv-btn').click();
     await expect(tv.locator('#room-code')).toHaveText(/^[A-Z]{4}$/, { timeout: 30_000 });
     const code = await tv.locator('#room-code').textContent();
@@ -116,15 +116,17 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
 });
 
 test('every new fault can be worked by clicking it, and draws', async ({ page }) => {
+    test.setTimeout(300_000);
     const errors = []; watch(page, errors);
     await page.setViewportSize(TV);
-    const kinds = ['stars', 'ballast', 'signal', 'copycat', 'tickets', 'compass', 'marsh', 'tea', 'stowaway', 'cogworks'];
+    const kinds = ['stars', 'ballast', 'signal', 'copycat', 'tickets', 'compass', 'marsh', 'tea', 'stowaway', 'cogworks', 'tray', 'stars'];
     for (let n = 0; n < kinds.length; n += 2) {
         const pair = kinds.slice(n, n + 2);
         await page.goto(`/contraption.html?seed=6&puzzles=${pair}`);
         await page.locator('#solo-btn').click();
         await expect.poll(() => page.evaluate(() => window.contraption.game.faults.map(f => f.kind))).toEqual(pair);
-        await expect.poll(() => page.evaluate(() => !!window.contraption.cabin?.screenOf(window.contraption.next()))).toBe(true);
+        // with no graphics chip (this browser) the scenery shader takes a good ten seconds to get ready
+        await expect.poll(() => page.evaluate(() => !!window.contraption.cabin?.screenOf(window.contraption.next())), { timeout: 40_000 }).toBe(true);
         await page.waitForTimeout(500);
         await page.screenshot({ path: `screenshots/contraption-${pair.join('-')}.png` });
         for (let i = 0; i < 40; i++) {
