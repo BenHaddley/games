@@ -632,6 +632,18 @@ dependency on the same footing as PeerJS; nothing is vendored, and there are no 
 - **Balance:** `node sim/cinderhall.js` plays the campaign with a bot (`--acc 0.25` for a poor shot).
 - `?mode=demo` is the attract mode (a bot plays); it is the card's simulation button.
 
+## Turning the phone sideways (`turnhint.js`)
+
+Games whose controls are two thumbs (Cinderhall, Bouncing Babies, the five critter games, Sky Kid,
+Skyline Landing/Team, Slipstream) have an `@media (orientation: landscape)` layout, and `turnhint.js`
+tells the player to use it: a small fading pill, or for Cinderhall a full card with "play upright anyway".
+It is hand-versioned (`?v=`), not in the shared stamp list. It decides from `pointer:coarse` + portrait +
+short side < 700px — never the user-agent — and configures through `data-when` (a CSS selector for "this
+screen is a controller"), `data-strong`, `data-text`. **`unit/turnhint.test.js` fails if a page gains a
+landscape layout without loading it.** Games with typing, drawing or card hands are deliberately *not*
+hinted: the keyboard fills a landscape phone, and a 4:3 drawing canvas gets no bigger sideways.
+Cinderhall also asks Android for fullscreen + landscape lock from its Play button (iOS ignores it).
+
 ## Plump Trek specifics
 
 `plumptrek.html` is the only board game: a generated path of nodes with explicit links

@@ -74,7 +74,12 @@ for (const side of ['left', 'right']) {
     const laser = new THREE.Mesh(new THREE.BoxGeometry(.004, .004, 1), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false }));
     const dot = makeGlow(0xff3a2a, .2);
     laser.visible = dot.visible = false; scene.add(laser, dot);
-    hands[side] = { pistol: makePistol(side === 'left' ? 0x38d6ff : 0xffa030), obj: null, laser, dot, flashT: 0 };
+    // The pistol group is the AIM reference (its world pose is where shots start and point), so it never
+    // moves for recoil. The parts live one level down in `body`, and that is what kicks.
+    const pistol = makePistol(side === 'left' ? 0x38d6ff : 0xffa030), body = new THREE.Group();
+    while (pistol.children.length) body.add(pistol.children[0]);
+    pistol.add(body);
+    hands[side] = { pistol, body, obj: null, laser, dot, flashT: 0, kick: 0 };
 }
 const deskHand = { left: new THREE.Group(), right: new THREE.Group() };
 deskHand.left.position.set(-.3, -.3, -.62); deskHand.right.position.set(.3, -.3, -.62);
@@ -462,7 +467,27 @@ function haptic(side, strength, ms) {
         } catch (_) {}
     }
 }
-function muzzle(side) { hands[side].flashT = .05; hands[side].pistol.userData.flash.visible = true; }
+function muzzle(side) {
+    const h = hands[side];
+    h.flashT = .05; h.pistol.userData.flash.visible = true; h.kick = 1;
+    // a phone has no controller to buzz, so it uses its own motor (Android; iOS Safari has no vibrate)
+    if (view === 'desktop' && matchMedia('(pointer:coarse)').matches && navigator.vibrate) { try { navigator.vibrate(14); } catch (_) {} }
+}
+// Recoil: the pistol's body snaps back and the barrel flicks up, then eases home. On a screen it is a
+// big kick (you are looking at a gun in front of the camera); in a headset your own hand holds the gun,
+// so it is only a hint. Nothing here touches the aim, which reads the pistol group.
+const KICK = { screen: { back: .045, up: .16 }, xr: { back: .014, up: .05 } };
+function recoil(dt) {
+    const still = typeof REDUCED !== 'undefined' && REDUCED;
+    const k = (view === 'xr' || vrFake) ? KICK.xr : KICK.screen;
+    for (const side of ['left', 'right']) {
+        const h = hands[side];
+        h.kick = still ? 0 : h.kick * Math.exp(-dt * 13);
+        if (h.kick < .002) h.kick = 0;
+        h.body.position.z = h.kick * k.back;
+        h.body.rotation.x = h.kick * k.up;
+    }
+}
 function hurtFlash(amount = .55) { hurtAmt = Math.max(hurtAmt, amount); sfx.hurt(); haptic('left', .8, 120); haptic('right', .8, 120); }
 
 // ── the campaign ─────────────────────────────────────────────────────────────
@@ -870,6 +895,7 @@ function tick(dt) {
     // effects, light and the camera's own furniture
     updateHead(); listen();
     sparks.update(dt); tracers.update(dt);
+    recoil(dt);
     for (const side of ['left', 'right']) { const h = hands[side]; if (h.flashT > 0) { h.flashT -= dt; if (h.flashT <= 0) h.pistol.userData.flash.visible = false; } }
     updateLasers();
     toastT = Math.max(0, toastT - dt);
@@ -990,6 +1016,14 @@ function showHud(on) { $('hud').hidden = !on; $('touch').hidden = !(on && matchM
 function startDesktop() {
     view = 'desktop';
     $('menu').hidden = true; showHud(true); $('tip').hidden = DEMO || matchMedia('(pointer:coarse)').matches;
+    // Android can hold the phone sideways for us, but only from fullscreen and only after a tap (this
+    // runs from the Play button). iOS ignores both. Failing is fine: the turn hint covers it.
+    if (!DEMO && matchMedia('(pointer:coarse)').matches && matchMedia('(orientation: portrait)').matches) {
+        try {
+            const fs = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+            Promise.resolve(fs).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+        } catch (_) {}
+    }
     $('menu-btn').hidden = DEMO;
     $('demo-tag').hidden = !DEMO;
     camera.position.set(0, EYE, 0); camera.rotation.set(0, 0, 0);
@@ -1081,6 +1115,8 @@ window.cinderhall = {
     endXR() { if (xrSession) xrSession.end(); },
     get director() { return dir; }, get avatars() { return avatars; },
     teleport(x, z, yaw) { placeRig(x, z, yaw); updateHead(); },
+    kick(side) { return hands[side].kick; },
+    pistol(side) { return hands[side].pistol; },
     hands() { return fakeCtl.flatMap(c => [+c.position.x.toFixed(2), +c.position.y.toFixed(2), +c.position.z.toFixed(2)]); },
     tick(dt) { tick(dt); }, pause() { renderer.setAnimationLoop(null); }, vrPreview() { startVRPreview(); },
     startSolo(kind = 'desktop') { beginSolo(kind); },

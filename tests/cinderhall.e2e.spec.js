@@ -170,6 +170,7 @@ test('a phone held sideways: floating thumbsticks walk and turn, and the gyro tu
     const errors = [];
     const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
     const page = await ctx.newPage(); watch(page, errors);
+    await page.addInitScript(() => { window.__buzz = []; navigator.vibrate = ms => { window.__buzz.push(ms); return true; }; });
     await page.goto('/cinderhall.html?seed=3', { waitUntil: 'load' });
     await page.locator('#play-desktop').click();
     await expect(page.locator('#touch')).toBeVisible();
@@ -202,6 +203,7 @@ test('a phone held sideways: floating thumbsticks walk and turn, and the gyro tu
     await touch('#t-look', 'pointerdown', 640, 200); await touch('#t-look', 'pointerup', 640, 200);
     await page.waitForTimeout(350);
     expect(await page.evaluate(() => window.__fired), 'left tap then right tap').toEqual(['left', 'right']);
+    expect((await page.evaluate(() => window.__buzz)).length, 'each shot buzzes the phone').toBeGreaterThanOrEqual(2);
     // holding still keeps firing; dragging does not
     await page.evaluate(() => { window.__fired.length = 0; });
     await touch('#t-look', 'pointerdown', 640, 200);
@@ -267,4 +269,57 @@ test('big screen: the TV shows the QR and room, the first player to join is capt
     await tv.screenshot({ path: 'screenshots/cinderhall-tv.png' });
     expect(errors).toEqual([]);
     await tv.close(); await ann.close(); await bo.close();
+});
+
+test('recoil: a shot kicks that pistol back and up, then it settles; the other pistol stays put', async ({ page }) => {
+    const errors = []; watch(page, errors);
+    await page.setViewportSize(TV);
+    await page.goto('/cinderhall.html?seed=3', { waitUntil: 'load' });
+    await page.locator('#play-desktop').click();
+    await page.mouse.click(640, 360);
+    await expect.poll(async () => (await info(page)).phase).toBe('play');
+    // sample both pistols every frame while Q fires the left one once
+    await page.evaluate(() => {
+        const ch = window.cinderhall; window.__rec = { l: 0, r: 0, bodyZ: 0, aimMoved: false };
+        const rest = ch.pistol('left').position.toArray().join();
+        const f = () => {
+            const R = window.__rec;
+            R.l = Math.max(R.l, ch.kick('left')); R.r = Math.max(R.r, ch.kick('right'));
+            R.bodyZ = Math.max(R.bodyZ, ch.pistol('left').children[0].position.z);
+            if (ch.pistol('left').position.toArray().join() !== rest) R.aimMoved = true;
+            requestAnimationFrame(f);
+        }; f();
+    });
+    await page.keyboard.down('KeyQ'); await page.waitForTimeout(60); await page.keyboard.up('KeyQ');
+    await page.waitForTimeout(900);
+    const r = await page.evaluate(() => ({ ...window.__rec, end: window.cinderhall.kick('left') }));
+    expect(r.l, 'the left pistol kicked').toBeGreaterThan(.5);
+    expect(r.r, 'the right pistol did not').toBe(0);
+    expect(r.bodyZ, 'the gun came back toward the player').toBeGreaterThan(.01);
+    expect(r.aimMoved, 'the aim reference never moves for recoil').toBe(false);
+    expect(r.end, 'and it settles').toBe(0);
+    expect(errors).toEqual([]);
+});
+
+test('a phone held upright is asked to turn sideways; "play upright anyway" lets it carry on', async ({ browser }) => {
+    const errors = [];
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage(); watch(page, errors);
+    await page.goto('/cinderhall.html?seed=3', { waitUntil: 'load' });
+    await expect(page.locator('#turn-tip'), 'the menu says so too').toBeVisible();
+    await expect(page.locator('#turn-hint'), 'not before play').toBeHidden();
+    await page.locator('#play-desktop').click();
+    await expect(page.locator('#touch')).toBeVisible();
+    const card = page.locator('#turn-hint');
+    await expect(card, 'upright and playing: a card covers the controls').toBeVisible();
+    await expect(card).toContainText(/sideways/i);
+    // Play asked for fullscreen (so an Android phone can lock to landscape); a test cannot resize a fullscreen window
+    await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(card, 'sideways: it goes').toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(card, 'upright again: it returns').toBeVisible();
+    await card.getByRole('button', { name: /upright anyway/i }).click();
+    await expect(card).toBeHidden();
+    expect(errors).toEqual([]);
 });

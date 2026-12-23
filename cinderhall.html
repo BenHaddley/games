@@ -75,6 +75,8 @@
         .panel { margin: 12px auto 4px; padding: 14px 16px; max-width: 34rem; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.28); }
         .panel h2 { margin: 0 0 4px; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
         .sub { margin: 4px 0 10px; color: var(--muted); font-size: .9rem; }
+        #turn-tip { display: none; margin: 8px 0 0; font-size: .85rem; color: var(--muted); }
+        @media (pointer: coarse) and (orientation: portrait) { #turn-tip { display: block; } }
         .note { min-height: 1.2em; margin: 6px 0 0; color: var(--muted); font-size: .88rem; }
         .field { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; font-weight: 800; color: var(--muted); }
         input { font: 800 1rem 'Trebuchet MS', system-ui, sans-serif; color: var(--cream); background: rgba(255,255,255,.08); border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; }
@@ -119,6 +121,7 @@
                 <button class="btn ghost" id="play-desktop">🖥 Play on this screen</button>
                 <a class="btn ghost" id="demo-link" href="?mode=demo">👁 Watch a demo</a>
             </div>
+            <p id="turn-tip">📱 On a phone? Hold it <b>sideways</b>: a thumbstick and a trigger under each thumb.</p>
             <p id="vr-status">Looking for a headset…</p>
 
             <section class="panel">
@@ -223,6 +226,7 @@
         if (!musicOn) document.getElementById('tog-music').classList.add('off');
         if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
     </script>
-    <script type="module" src="cinderhall.js?v=1"></script>
+    <script src="turnhint.js?v=1" data-strong data-when="#touch:not([hidden])"></script>
+    <script type="module" src="cinderhall.js?v=3"></script>
 </body>
 </html>

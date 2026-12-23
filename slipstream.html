@@ -9,7 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <script src="common.js?v=20261220-e1f3327"></script><script src="fx.js?v=20261220-e1f3327"></script><script src="ambient.js?v=20261220-e1f3327"></script>
-<script src="p2p.js?v=20261220-e1f3327"></script>
+<script src="p2p.js?v=20261220-e1f3327"></script><script src="turnhint.js?v=1" data-when=".pad" data-text="Turn your phone sideways: steer with one thumb, gas with the other"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
@@ -77,6 +77,14 @@ code{ background:rgba(22,10,18,.08); padding:1px 5px; border-radius:5px; }
 .key.down{ transform:translateY(6px); box-shadow:0 2px 0 var(--ink); background:var(--acid); }
 .gas{ grid-column:1 / -1; height:96px; font-family:'Archivo Black',sans-serif; font-size:1.5rem;
     letter-spacing:.08em; background:var(--lime); }
+/* held sideways, the pad becomes thumbs: left thumb steers (◀ ▶), right thumb is the gas */
+@media (orientation:landscape) and (max-height:34rem){
+    .pad{ grid-template-columns:1fr 1fr 1.5fr; gap:10px; margin-top:6px; }
+    .key{ height:min(96px,30dvh); font-size:2rem; }
+    .gas{ grid-column:3; grid-row:1; height:min(96px,30dvh); }
+    .hud{ margin:4px 2px; font-size:.8rem; }
+    .boostbar{ margin-top:6px; height:12px; }
+}
 .hud{ display:flex; justify-content:space-between; font-weight:900; font-size:.9rem; margin:8px 2px; }
 .hud b{ font-family:'Archivo Black',sans-serif; }
 .boostbar{ height:16px; border:3px solid var(--ink); border-radius:99px; overflow:hidden; background:#fff; margin-top:10px; }
