@@ -32,6 +32,8 @@ screen into a shared scoreboard.
 | 🛩️ Skyline Team | [skyline-team.html](https://haddley.github.io/games/skyline-team.html) | 1–4 — share one city and clear the runway together. Everyone must land safely to advance. Solo, phone- or TV-hosted rooms, and extra TVs can watch |
 
 Run the seeded Skyline Team balance checks with `node sim/skyline-team.js 200`. The optional second argument changes the seed offset. The three simulated skills differ in drop timing, missed opportunities, and whether they wait for a teammate's bomb.
+| 🧀 Giant’s Pantry | [giantspantry.html](https://haddley.github.io/games/giantspantry.html) | 2–7 — one giant (VR headset or screen) against critters on phones, who sneak cheese home, hide under teacups and make the giant sneeze. Big screen view and highlights. Robot critters too |
+| ⏳ The Contraption | [contraption.html](https://haddley.github.io/games/contraption.html) | 2–7 — one player works a wheezing time machine (VR headset or screen); the others read the manual on their phones and cannot see it. Highlights on the big screen. Practise alone too |
 | 🥽 Cinderhall | [cinderhall.html](https://haddley.github.io/games/cinderhall.html) | 1–6 — a WebXR corridor shooter: a pistol in each hand (triggers), left stick walks, right stick turns. A three-hall campaign, plus **Slayer**, a free-for-all arena (host on the big screen or a device; VR, screen, game pad and phone players mix). Also plays on a screen, game pad or phone |
 | 🚑 Bouncing Babies | [bouncingbabies.html](https://haddley.github.io/games/bouncingbabies.html) | 1–4 — move the net between three positions and bounce each baby into the ambulance. Solo, or host on a phone or the TV with QR-joined controllers; extra TVs can watch the whole room |
 

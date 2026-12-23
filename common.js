@@ -658,12 +658,29 @@ body.day #relay-note { background: #fff; color: #1b1830; border-color: rgba(190,
 @media (prefers-reduced-motion: reduce) { #game-controls button { transition: none; } }
 `;
 
+// iPhone Safari has NO fullscreen API for a page (only for <video>; iPad has it), so on an iPhone
+// the button used to do nothing, silently. A control that can never work is not shown there; where the
+// API exists but the browser refuses (some in-app browsers), say so instead of failing quietly.
+function fullscreenSupported() {
+    if (typeof document === 'undefined') return false;
+    const el = document.documentElement;
+    return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen));
+}
+function _fsNote(text) {
+    const old = document.getElementById('relay-note'); if (old) old.remove();
+    const n = document.createElement('div');
+    n.id = 'relay-note'; n.textContent = text; document.body.appendChild(n);
+    setTimeout(() => { const x = document.getElementById('relay-note'); if (x) x.remove(); }, 5000);
+}
 function toggleFullscreen() {
+    const refused = () => _fsNote('This browser would not go fullscreen. Try opening the page in Chrome or Safari.');
     try {
         const d = document, el = d.documentElement;
-        if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-        else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
-    } catch (_) {}
+        const r = (d.fullscreenElement || d.webkitFullscreenElement)
+            ? (d.exitFullscreen || d.webkitExitFullscreen).call(d)
+            : (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+        if (r && r.catch) r.catch(refused);            // a refusal arrives as a rejected promise, not a throw
+    } catch (_) { refused(); }
 }
 function _syncFsBtn() {
     const b = document.getElementById('btn-fullscreen'); if (!b) return;
@@ -695,7 +712,7 @@ function mountControls() {
     host.insertBefore(_mkCtrlBtn('theme-btn', 'Toggle day/night mode', savedTheme() === 'day' ? '🌙' : '☀️', toggleTheme), host.firstChild);
     host.insertBefore(_mkCtrlBtn('calm-btn', 'Calm mode — no animation or flashing', savedCalm() ? '😌' : '🧘', toggleCalm), host.firstChild);
     host.insertBefore(_mkCtrlBtn('textsize-btn', 'Larger text', savedTextSize() === 'lg' ? 'A⁺' : 'Aa', toggleTextSize), host.firstChild);
-    host.insertBefore(_mkCtrlBtn('btn-fullscreen', 'Fullscreen', '⛶', toggleFullscreen), host.firstChild);
+    if (fullscreenSupported()) host.insertBefore(_mkCtrlBtn('btn-fullscreen', 'Fullscreen', '⛶', toggleFullscreen), host.firstChild);
     applySavedTheme();
     applyTextSize();
     applyCalm();

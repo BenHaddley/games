@@ -711,3 +711,18 @@ and the source pack is gitignored, not in the repo. See `plumptrekplan.md`.
 - Keep games playable at both phone (390×844) and TV (1920×1080) viewports; TV layouts use `vmin` units under a `body.viewer-mode` class.
 - **Never interpolate prose into an inline handler.** `onclick="doChoose(${JSON.stringify(label)})"` looks fine until the label contains a quote — it closes the attribute and the button silently does nothing. Plump Trek's fork ("The long way round") stalled the whole game this way. Pass an **index or id** in the handler and put the words in the button's text.
 - **Naming & inspiration.** A game's own name (title, `<h1>`, TV logo, filename) must be **original or genuinely generic** — never someone's trademark. Rules and mechanics are free to borrow; names aren't. "Boggle Party" and "Pit!" were renamed to Letter Storm and Corner the Market for exactly this. Where a game *is* inspired by something, say so plainly in a 💡 `.inspo` line on its `index.html` card — preferring the public-domain ancestor when there is one (Fictionary, Guggenheim, Eat Poop You Cat, Werewolf), and naming the commercial game when that's the honest answer. The launcher footer carries the standing disclaimer (original games, not affiliated/endorsed, trademarks belong to their owners). Never copy actual content — card text, word lists, question banks — only mechanics.
+
+## The Contraption (WebXR)
+
+`contraptionplan.md` has the design. **The big screen must never show the machine** (the crew can see it):
+`C.status()` is public, `C.machine()` goes only to the operator, `C.manual()` only to crew; a unit test
+checks it. **Interaction must stay forgiving** (the player asked): invisible touch areas far bigger than
+the picture, snap aiming with hysteresis, any button, a cooldown; `tests/contraption-xr.e2e.spec.js` aims
+off-centre on purpose. New controls need their own touch area that does not overlap a neighbour.
+
+## Giant's Pantry (WebXR)
+
+`giantspantryplan.md` has the design and netcode. Each critter phone owns its own movement and **judges its
+own slams**, counting the warning from when it heard (the host waits, then judges silent phones) — don't
+move hit detection to the host. The giant's aim snaps to cups and critters; any button or a slap of the
+table works. `node --test unit/giantspantry.test.js`; the critter art is `kaboomcritters-art.js`, read only.

@@ -218,3 +218,23 @@ test('the launcher credits its inspirations and carries the disclaimer', async (
     await expect(page.locator('.foot .tm')).toContainText('Not affiliated');
     await expect(page.locator('.foot .tm')).toContainText('trademarks');
 });
+
+// iPhone Safari has no fullscreen API for a page, so the ⛶ button must not be offered there (it used to
+// do nothing, silently). Where the API exists but the browser refuses, the player is told.
+test('fullscreen: hidden where the browser cannot do it, explained where it refuses', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; });
+    await page.goto('/bouncingbabies.html', { waitUntil: 'load' });
+    await expect(page.locator('#game-controls')).toBeVisible();
+    await expect(page.locator('#btn-fullscreen'), 'no API, no button').toHaveCount(0);
+    await ctx.close();
+
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const p2 = await ctx2.newPage();
+    await p2.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new TypeError('denied')); });
+    await p2.goto('/bouncingbabies.html', { waitUntil: 'load' });
+    await p2.locator('#btn-fullscreen').click();
+    await expect(p2.locator('#relay-note'), 'a refusal is explained, not swallowed').toContainText(/fullscreen/i);
+    await ctx2.close();
+});

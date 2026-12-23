@@ -1,0 +1,252 @@
+// The Contraption: the rules. Pure (no DOM, no network), so the tests can play it.
+const Contraption = (() => {
+    const COLORS = ['red', 'blue', 'green', 'yellow'];
+    const HEX = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230', purple: '#9d6ae0' };
+    const PATTERNS = ['plain', 'striped', 'spotted'];
+    const JUMPS = [{ faults: 2, time: 180, era: 'the Age of Sail' }, { faults: 3, time: 210, era: 'the Pharaohs' }, { faults: 4, time: 240, era: 'home, in time for tea' }];
+    const KINDS = ['pipes', 'levers', 'glyphs', 'cuckoo'];
+    const NAMES = { pipes: 'The Steam Pipes', levers: 'The Lever Bank', glyphs: 'The Symbol Buttons', cuckoo: 'The Cuckoo Clock' };
+    const STRIKES = 3, PENALTY = 20, DINO_SECS = 9, BETWEEN_SECS = 7;
+    // our own symbols, as strokes in a 100 x 100 box: the cabin paints them and the phones show them as SVG
+    const GLYPHS = {
+        kite: 'M50 8 L82 42 L50 72 L18 42 Z M50 72 L42 84 L58 92',
+        fork: 'M28 12 V44 Q50 66 72 44 V12 M50 12 V90',
+        eye: 'M10 50 Q50 14 90 50 Q50 86 10 50 Z M50 40 V60',
+        hook: 'M62 10 V66 Q62 90 40 88 Q22 84 26 64 M46 26 H80',
+        ladder: 'M32 8 V92 M68 8 V92 M32 28 H68 M32 50 H68 M32 72 H68',
+        moon: 'M64 12 Q18 20 22 56 Q30 92 74 86 Q44 72 44 50 Q44 24 64 12 Z',
+        bolt: 'M60 8 L28 54 H50 L40 92 L76 42 H52 Z',
+        anchor: 'M50 22 V90 M30 38 H70 M16 62 Q24 90 50 90 Q76 90 84 62 M50 8 a7 7 0 1 0 .1 0',
+        crown: 'M14 74 L20 26 L38 52 L50 16 L62 52 L80 26 L86 74 Z M14 88 H86',
+        fish: 'M14 50 Q40 14 70 50 Q40 86 14 50 Z M70 50 L90 30 V70 Z',
+        gate: 'M18 90 V44 Q50 2 82 44 V90 M50 24 V90 M18 62 H82',
+        spiral: 'M50 50 Q62 50 60 60 Q54 74 40 64 Q28 46 46 34 Q72 26 78 52 Q80 88 44 86 Q10 80 14 44',
+        star: 'M50 8 V92 M8 50 H92 M22 22 L78 78 M78 22 L22 78',
+        cup: 'M22 18 H78 Q76 62 50 62 Q24 62 22 18 Z M50 62 V84 M30 88 H70'
+    };
+
+    function rng(seed) {
+        let a = seed >>> 0 || 1;
+        return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    }
+    const pick = (r, list) => list[Math.floor(r() * list.length)];
+    function mix(r, list) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+    // [[word]] marks a word that may be blotted out on a sheet
+    const mark = w => '[[' + String(w).toUpperCase() + ']]';
+
+    // ── pipes ────────────────────────────────────────────────────────────────
+    function pipeHolds(c, f) {
+        const hiss = f.pipes[f.hiss];
+        if (c.type === 'pattern') return hiss.pattern === c.value;
+        if (c.type === 'color') return hiss.color === c.value;
+        if (c.type === 'twin') return f.pipes.filter(p => p.color === c.value).length > 1;
+        return f.pipes[0].color === c.value;                               // 'first'
+    }
+    function pipeValve(t, f) {
+        if (t.type === 'own') return f.hiss;
+        if (t.type === 'left') return 0;
+        if (t.type === 'right') return f.pipes.length - 1;
+        if (t.type === 'beside') return f.hiss === 0 ? 1 : f.hiss - 1;
+        return f.pipes.findIndex(p => p.color === t.value);                 // 'color', -1 if there is none
+    }
+    function makePipes(r) {
+        for (let tries = 0; tries < 200; tries++) {
+            const count = 5;
+            const pipes = Array.from({ length: count }, () => ({ color: pick(r, COLORS), pattern: pick(r, PATTERNS) }));
+            const f = { kind: 'pipes', pipes, hiss: Math.floor(r() * count), fixed: false };
+            const conds = mix(r, [{ type: 'pattern', value: pick(r, PATTERNS) }, { type: 'color', value: pick(r, COLORS) }, { type: 'twin', value: pick(r, COLORS) }, { type: 'first', value: pick(r, COLORS) }]).slice(0, 3);
+            const targets = mix(r, [{ type: 'left' }, { type: 'right' }, { type: 'beside' }, { type: 'color', value: pick(r, COLORS) }]);
+            f.rules = conds.map((c, i) => ({ if: c, then: targets[i] }));
+            const hit = f.rules.find(x => pipeHolds(x.if, f));
+            f.answer = pipeValve(hit ? hit.then : { type: 'own' }, f);
+            if (f.answer >= 0) return f;
+        }
+        throw new Error('no pipe puzzle');
+    }
+    const condText = c => c.type === 'pattern' ? `the hissing pipe is ${mark(c.value)}` : c.type === 'color' ? `the hissing pipe is ${mark(c.value)}`
+        : c.type === 'twin' ? `there are two or more ${mark(c.value)} pipes` : `the pipe on the far left is ${mark(c.value)}`;
+    const targetText = t => t.type === 'own' ? 'the valve under the hissing pipe' : t.type === 'left' ? `the valve on the far ${mark('left')}` : t.type === 'right' ? `the valve on the far ${mark('right')}`
+        : t.type === 'beside' ? 'the valve just left of the hissing pipe (if it is the first, the second valve)' : `the valve under the first ${mark(t.value)} pipe from the left`;
+
+    // ── levers ───────────────────────────────────────────────────────────────
+    function makeLevers(r) {
+        const knobs = Array.from({ length: 5 }, () => pick(r, COLORS)), lamp = pick(r, ['red', 'blue', 'green']), table = {};
+        for (const l of ['red', 'blue', 'green']) table[l] = mix(r, COLORS).slice(0, 2);
+        const answer = knobs.map(k => table[lamp].includes(k));
+        const up = knobs.map(() => r() < .5);
+        if (up.every((v, i) => v === answer[i])) up[0] = !up[0];
+        return { kind: 'levers', knobs, lamp, table, up, answer, fixed: false };
+    }
+    // ── symbols ──────────────────────────────────────────────────────────────
+    function makeGlyphs(r) {
+        for (let tries = 0; tries < 200; tries++) {
+            const all = Object.keys(GLYPHS);
+            const lists = Array.from({ length: 4 }, () => mix(r, all).slice(0, 7));
+            const home = Math.floor(r() * 4), buttons = mix(r, lists[home]).slice(0, 4);
+            if (lists.filter(l => buttons.every(g => l.includes(g))).length !== 1) continue;
+            const answer = lists[home].filter(g => buttons.includes(g)).map(g => buttons.indexOf(g));
+            return { kind: 'glyphs', lists, buttons, answer, done: [], fixed: false };
+        }
+        throw new Error('no symbol puzzle');
+    }
+    // ── cuckoo ───────────────────────────────────────────────────────────────
+    const SUMS = [
+        { text: 'add THREE to the number of calls', f: n => n + 3, word: 'three' }, { text: 'add FIVE to the number of calls', f: n => n + 5, word: 'five' },
+        { text: 'DOUBLE the number of calls', f: n => n * 2, word: 'double' }, { text: 'take the number of calls away from TWELVE', f: n => 12 - n, word: 'twelve' },
+        { text: 'double the calls, then take away ONE', f: n => n * 2 - 1, word: 'one' }, { text: 'add SIX to the number of calls', f: n => n + 6, word: 'six' }
+    ];
+    function makeCuckoo(r) {
+        const roof = pick(r, ['red', 'blue', 'green', 'yellow']), calls = 2 + Math.floor(r() * 5), sums = mix(r, SUMS.map((_, i) => i)).slice(0, 4), table = {};
+        COLORS.forEach((c, i) => { table[c] = sums[i]; });
+        const answer = SUMS[table[roof]].f(calls);
+        let dial = 1 + Math.floor(r() * 12);
+        if (dial === answer) dial = dial % 12 + 1;
+        return { kind: 'cuckoo', roof, calls, table, dial, answer, sang: 0, fixed: false };
+    }
+    const MAKE = { pipes: makePipes, levers: makeLevers, glyphs: makeGlyphs, cuckoo: makeCuckoo };
+
+    // ── the game ─────────────────────────────────────────────────────────────
+    function newGame(seed) { return { seed: seed >>> 0, attempt: 0, phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0 }; }
+    function emit(g, type, extra) { g.events.push({ seq: ++g.seq, type, ...extra }); if (g.events.length > 12) g.events.shift(); }
+    function deal(g) {
+        g.attempt++;
+        const r = rng(g.seed + g.attempt * 7919), spec = JUMPS[g.jump];
+        const kinds = mix(r, KINDS).slice(0, spec.faults);
+        g.faults = KINDS.filter(k => kinds.includes(k)).map(k => MAKE[k](r));
+        g.strikes = 0; g.time = spec.time; g.phase = 'jump'; g.since = g.clock;
+        emit(g, 'jump', { jump: g.jump });
+    }
+    function start(g) {
+        if (g.phase !== 'lobby' && g.phase !== 'home') return false;
+        g.jump = 0; g.mistakes = 0; g.log = []; g.clock = 0; deal(g); return true;
+    }
+    function note(g, type, extra) { g.log.push({ type, jump: g.jump, ...extra }); }
+    function crash(g, why) { note(g, 'dino', { why }); g.phase = 'dino'; g.wait = DINO_SECS; emit(g, 'dino', { why }); }
+    function strike(g, kind) {
+        note(g, 'strike', { kind }); g.strikes++; g.mistakes++; g.time = Math.max(0, g.time - PENALTY); emit(g, 'strike', { kind, left: STRIKES - g.strikes });
+        if (g.strikes >= STRIKES) crash(g, 'strikes');
+    }
+    function fixed(g, f) {
+        f.fixed = true;
+        const took = Math.round(g.clock - g.since), spare = Math.ceil(g.time); g.since = g.clock;
+        note(g, 'fixed', { kind: f.kind, took, spare }); emit(g, 'fixed', { kind: f.kind, took, spare });
+        if (!g.faults.every(x => x.fixed)) return;
+        if (g.jump === JUMPS.length - 1) { g.phase = 'home'; emit(g, 'home', {}); }
+        else { g.phase = 'between'; g.wait = BETWEEN_SECS; emit(g, 'away', {}); }
+    }
+    // One press by the operator: 'pipes:2', 'levers:0', 'levers:cord', 'glyphs:3', 'cuckoo:up' ...
+    function act(g, id) {
+        if (g.phase !== 'jump' || typeof id !== 'string') return false;
+        const [kind, what] = id.split(':'), f = g.faults.find(x => x.kind === kind);
+        if (!f || f.fixed) return false;
+        const n = /^\d+$/.test(what) ? Number(what) : -1;
+        if (kind === 'pipes') {
+            if (n < 0 || n >= f.pipes.length) return false;
+            emit(g, 'turn', {}); if (n === f.answer) fixed(g, f); else strike(g, kind);
+        } else if (kind === 'levers') {
+            if (what === 'cord') { if (f.up.every((v, i) => v === f.answer[i])) fixed(g, f); else strike(g, kind); }
+            else if (n >= 0 && n < f.up.length) { f.up[n] = !f.up[n]; emit(g, 'clunk', {}); }
+            else return false;
+        } else if (kind === 'glyphs') {
+            if (n < 0 || n >= f.buttons.length || f.done.includes(n)) return false;
+            if (f.answer[f.done.length] === n) { f.done.push(n); emit(g, 'clunk', {}); if (f.done.length === f.answer.length) fixed(g, f); }
+            else { f.done = []; strike(g, kind); }
+        } else {
+            if (what === 'up' || what === 'down') { f.dial = (f.dial - 1 + (what === 'up' ? 1 : 11)) % 12 + 1; emit(g, 'click', {}); }
+            else if (what === 'bird') { f.sang++; emit(g, 'cuckoo', { calls: f.calls }); }
+            else if (what === 'cord') { if (f.dial === f.answer) fixed(g, f); else strike(g, kind); }
+            else return false;
+        }
+        return true;
+    }
+    function step(g, dt) {
+        g.clock += dt;
+        if (g.phase === 'jump') {
+            const before = g.time; g.time = Math.max(0, g.time - dt);
+            for (const mark of [60, 30, 10]) if (before > mark && g.time <= mark) emit(g, 'hurry', { secs: mark }); if (g.time === 0) crash(g, 'pressure');
+        }
+        else if (g.phase === 'dino') { g.wait -= dt; if (g.wait <= 0) deal(g); }
+        else if (g.phase === 'between') { g.wait -= dt; if (g.wait <= 0) { g.jump++; deal(g); } }
+    }
+
+    const SHORT = { pipes: 'the pipes', levers: 'the levers', glyphs: 'the symbols', cuckoo: 'the cuckoo' };
+    // the end-of-voyage highlights: [title, what happened]
+    function awards(g, who) {
+        const fixes = g.log.filter(x => x.type === 'fixed'), strikes = g.log.filter(x => x.type === 'strike'), dinos = g.log.filter(x => x.type === 'dino').length, out = [];
+        if (fixes.length) {
+            const fast = fixes.reduce((a, b) => b.took < a.took ? b : a), slow = fixes.reduce((a, b) => b.took > a.took ? b : a), close = fixes.reduce((a, b) => b.spare < a.spare ? b : a);
+            out.push(['⚡ Quickest fix', `${SHORT[fast.kind]}, in ${fast.took} seconds`]);
+            if (slow !== fast) out.push(['🐌 Longest argument', `${SHORT[slow.kind]}: ${slow.took} seconds`]);
+            out.push(['😅 Closest shave', `${close.spare} seconds of steam to spare`]);
+        }
+        if (strikes.length) {
+            const count = {}; for (const x of strikes) count[x.kind] = (count[x.kind] || 0) + 1;
+            const worst = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+            out.push(['💥 Nemesis', `${SHORT[worst]} bit back ${count[worst]} ${count[worst] === 1 ? 'time' : 'times'}`]);
+        } else out.push(['✨ Spotless', `${who} never touched a wrong thing`]);
+        out.push(dinos ? ['🦖 Dinosaur visits', String(dinos)] : ['🦖 Dinosaurs', 'went hungry']);
+        return out;
+    }
+
+    // what anyone may know
+    function status(g) {
+        return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, era: JUMPS[g.jump].era, time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
+            faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed })), events: g.events };
+    }
+    // what the operator can see: the machine, never the manual or the answers
+    function machine(g) {
+        return g.faults.map(f => f.kind === 'pipes' ? { kind: f.kind, fixed: f.fixed, pipes: f.pipes, hiss: f.hiss }
+            : f.kind === 'levers' ? { kind: f.kind, fixed: f.fixed, knobs: f.knobs, lamp: f.lamp, up: f.up }
+            : f.kind === 'glyphs' ? { kind: f.kind, fixed: f.fixed, buttons: f.buttons, done: f.done }
+            : { kind: f.kind, fixed: f.fixed, roof: f.roof, dial: f.dial });
+    }
+    // the manual, one card at a time
+    function cards(g) {
+        const out = [];
+        for (const f of g.faults) {
+            const add = (title, lines, extra) => out.push({ kind: f.kind, title, lines, ...extra });
+            if (f.kind === 'pipes') {
+                f.rules.forEach((x, i) => add(`Pipes · rule ${i + 1} of 4`, [`If ${condText(x.if)}, turn ${targetText(x.then)}.`, 'The lowest-numbered rule that fits wins.']));
+                add('Pipes · rule 4 of 4', [`If no other rule fits, turn ${targetText({ type: 'own' })}.`, 'Ask for rules 1, 2 and 3 first. Turn only ONE valve.']);
+            } else if (f.kind === 'levers') {
+                for (const l of Object.keys(f.table)) add(`Levers · ${l.toUpperCase()} lamp`, [`If the lamp is ${l.toUpperCase()}: levers with ${mark(f.table[l][0])} or ${mark(f.table[l][1])} knobs go UP.`, 'Every other lever goes DOWN. Then pull the cord.']);
+            } else if (f.kind === 'glyphs') {
+                f.lists.forEach((l, i) => add(`Symbols · list ${i + 1}`, ['Only the list holding all four button symbols counts.', 'Press them in the order shown, top to bottom.'], { glyphs: l }));
+            } else {
+                for (const c of COLORS) add(`Cuckoo · ${c.toUpperCase()} roof`, [`If the roof is ${c.toUpperCase()}: ${SUMS[f.table[c]].text.replace(/[A-Z]{3,}/, w => mark(w))}.`, 'Press the bird to hear it. Set the dial to the answer, then pull the cord.']);
+            }
+        }
+        return out;
+    }
+    // Deal the cards round the crew. With two or more, blot some words and give each to somebody else.
+    function manual(g, crew) {
+        crew = Math.max(1, crew);
+        const r = rng(g.seed + g.attempt * 131 + 5), deck = mix(r, cards(g)), hands = Array.from({ length: crew }, () => []);
+        deck.forEach((c, i) => hands[i % crew].push({ ...c, lines: c.lines.slice() }));
+        const blots = [];
+        if (crew > 1) {
+            const spots = [];
+            hands.forEach((h, who) => h.forEach(card => { if (/\[\[/.test(card.lines[0])) spots.push({ who, card }); }));
+            for (const { who, card } of mix(r, spots).slice(0, Math.min(3, g.jump + 1))) {
+                const tag = 'ABC'[blots.length];
+                card.lines[0] = card.lines[0].replace(/\[\[(.+?)\]\]/, (_, word) => { blots.push({ tag, word, to: (who + 1 + Math.floor(r() * (crew - 1))) % crew }); return `▓▓▓ (blot ${tag})`; });
+            }
+        }
+        hands.forEach(h => h.forEach(c => { c.lines = c.lines.map(l => l.replace(/\[\[|\]\]/g, '')); }));
+        for (const b of blots) hands[b.to].push({ kind: 'scrap', title: 'A torn scrap', lines: [`The word under blot ${b.tag} is: ${b.word}`] });
+        return hands.map(h => h.sort((a, b) => a.title.localeCompare(b.title)));
+    }
+    // the right next press, for the demo and the tests
+    function nextMove(g) {
+        const f = g.faults.find(x => !x.fixed);
+        if (g.phase !== 'jump' || !f) return null;
+        if (f.kind === 'pipes') return 'pipes:' + f.answer;
+        if (f.kind === 'glyphs') return 'glyphs:' + f.answer[f.done.length];
+        if (f.kind === 'levers') { const i = f.up.findIndex((v, k) => v !== f.answer[k]); return i < 0 ? 'levers:cord' : 'levers:' + i; }
+        if (!f.sang) return 'cuckoo:bird';
+        return f.dial === f.answer ? 'cuckoo:cord' : 'cuckoo:up';
+    }
+
+    return { COLORS, HEX, PATTERNS, JUMPS, KINDS, NAMES, GLYPHS, SUMS, STRIKES, PENALTY, DINO_SECS, BETWEEN_SECS, rng, awards, newGame, start, act, step, status, machine, cards, manual, nextMove, pipeHolds, pipeValve };
+})();
+if (typeof module !== 'undefined') module.exports = Contraption;

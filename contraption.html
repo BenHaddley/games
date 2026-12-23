@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>The Contraption</title>
+    <style>
+        :root { color-scheme: dark; --gold: #ffd36b; --cream: #fff1dc; --muted: #cdb4c4; --line: rgba(255,210,150,.28); }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { margin: 0; min-height: 100%; background: #140d18; color: var(--cream); font-family: 'Trebuchet MS', system-ui, sans-serif; }
+        h1 { margin: 0; font: 900 clamp(2.4rem, 9vw, 4.8rem)/1 Impact, 'Arial Black', sans-serif; letter-spacing: .03em; text-transform: uppercase; color: var(--gold); text-shadow: 0 4px 0 #5a3410; }
+        #menu, #lobby { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 64px 16px 24px; text-align: center; }
+        #menu p, .blurb { max-width: 34rem; margin: 0; line-height: 1.5; }
+        .panel { width: min(100%, 34rem); padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.28); }
+        .panel h2 { margin: 0 0 8px; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+        #menu.invited .join { order: -1; }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; }
+        .btn { font: 900 1.05rem 'Trebuchet MS', system-ui, sans-serif; text-transform: uppercase; color: #2a1205; background: linear-gradient(180deg, #ffe08a, #ffab3a);
+            border: 3px solid #2a1205; border-radius: 12px; padding: 13px 20px; min-height: 48px; cursor: pointer; box-shadow: 0 5px 0 #7d4a0a; touch-action: manipulation; }
+        .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #7d4a0a; }
+        .btn.ghost { color: var(--cream); background: rgba(255,255,255,.08); border-color: var(--line); box-shadow: none; }
+        input { font: 800 1.05rem 'Trebuchet MS', system-ui, sans-serif; color: var(--cream); background: rgba(255,255,255,.08); border: 2px solid var(--line); border-radius: 10px; padding: 11px 12px; }
+        #join-code { width: 6em; text-align: center; letter-spacing: .2em; text-transform: uppercase; }
+        .note { min-height: 1.3em; margin: 6px 0 0; color: var(--muted); }
+        .back { color: var(--muted); }
+        #room-code { font: 900 clamp(2.8rem, 12vw, 5rem)/1 Impact, sans-serif; letter-spacing: .18em; color: var(--gold); }
+        .qr { width: 160px; height: 160px; background: #fff; padding: 6px; border-radius: 10px; } .qr svg { width: 100%; height: 100%; }
+        #roster { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 15rem; text-align: left; }
+        #roster li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0,0,0,.28); font-weight: 800; }
+        #roster li.away { opacity: .4; } #roster small { color: var(--muted); }
+
+        /* the operator's cabin */
+        #cabin-wrap { position: fixed; inset: 0; z-index: 10; background: #140d18; display: flex; flex-direction: column; }
+        #cabin { flex: 1; min-height: 0; } #cabin canvas { width: 100%; height: 100%; display: block; }
+        #cabin-hud { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-weight: 900; text-shadow: 0 2px 5px #000; pointer-events: none; }
+        #quit-btn { position: absolute; left: 12px; top: 12px; font-size: .8rem; padding: 8px 12px; min-height: 40px; }
+        #practice { flex: none; height: 30vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px; padding: 8px 8px 40px; }
+        #practice .card { width: min(20rem, 100%); } #practice .card p { font-size: .9rem; }
+        #log { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30rem, 92vw); background: rgba(20,10,24,.94); border: 2px solid var(--gold); border-radius: 16px; padding: 14px; pointer-events: none; }
+        #log ul, #pages ul, #tv-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+        li b { display: block; color: var(--gold); }
+        #demo-tag { position: fixed; z-index: 20; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: rgba(0,0,0,.65); font-weight: 900; white-space: nowrap; }
+        #demo-tag a { color: var(--gold); margin-left: 8px; }
+
+        /* the crew's manual */
+        #crew { padding: 0 58px 40px 12px; max-width: 37rem; margin: 0 auto; }
+        #crew-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 62px 4px 8px; background: #140d18; }
+        #crew-top time { font: 900 2rem Impact, sans-serif; color: var(--gold); margin-left: auto; } time.hot, #tv-clock.hot { color: #ff6a5a !important; }
+        .strikes i { font-style: normal; opacity: .2; margin-left: 2px; } .strikes i.on { opacity: 1; color: #ff5a4a; }
+        #lamps, #tv-lamps { display: flex; flex-wrap: wrap; gap: 6px; } #lamps span, #tv-lamps span { padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line); font-size: .82rem; font-weight: 800; }
+        #lamps .done, #tv-lamps .done { background: #1d5a34; }
+        #pages { display: grid; gap: 10px; margin-top: 10px; text-align: center; } #pages .tip { color: var(--muted); margin: 0; }
+        .card { text-align: left; background: #f3e6c4; color: #1c1220; border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 0 #8a764a; }
+        .card h3 { margin: 0 0 4px; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: #8a2f1a; }
+        .card p { margin: 4px 0; font-size: 1.08rem; line-height: 1.35; font-weight: 700; }
+        .card.scrap { transform: rotate(-1.2deg); background: #e9d7a6; border: 2px dashed #8a6a2c; }
+        .glyphs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .glyphs svg { width: 38px; height: 38px; fill: none; stroke: #1c1220; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+        h2.big { font: 900 2.4rem Impact, sans-serif; color: var(--gold); margin: 12px 0 0; }
+
+        /* the big screen */
+        #tv { position: fixed; inset: 0; z-index: 2; }
+        #tv-canvas { width: 100%; height: 100%; display: block; }
+        #tv-hud { position: absolute; left: 2.5vmin; top: 2.5vmin; display: grid; gap: 1vmin; justify-items: start; font-weight: 900; text-shadow: 0 2px 6px #000; }
+        #tv-clock { font: 900 11vmin/1 Impact, sans-serif; color: var(--gold); }
+        #tv-jump { font-size: 2.8vmin; } #tv-strikes { font-size: 5vmin; } #tv-lamps { flex-direction: column; } #tv-lamps span { font-size: 2.2vmin; background: rgba(0,0,0,.5); }
+        #tv-log { position: absolute; right: 3vmin; top: 12vmin; width: min(38vw, 60vmin); font-size: 2.6vmin; background: rgba(20,10,24,.92); border: 2px solid var(--gold); border-radius: 2vmin; padding: 2vmin; }
+        /* before departure the big screen shows the way in, beside the machine */
+        body[data-screen="tv"] #lobby { position: fixed; z-index: 3; right: 2vmin; top: 2vmin; bottom: 12vmin; width: min(42vw, 62vmin); padding: 2vmin; overflow: auto; background: rgba(20,10,24,.9); border: 2px solid var(--line); border-radius: 2vmin; }
+        body[data-screen="tv"] #lobby h1 { font-size: 5vmin; }
+
+        .audio-togs { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 95; }
+        #game-controls { z-index: 95; }
+        #game-controls button.off { opacity: .34; filter: grayscale(1); }
+    </style>
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js" } }</script>
+</head>
+<body data-screen="menu">
+    <main id="menu">
+        <h1>The Contraption</h1>
+        <p class="blurb">One of you is shut inside a wheezing time machine. The rest have the instruction manual, and can’t see a thing. Talk fast, or meet the dinosaurs.</p>
+        <label>Your name <input id="name" data-save-name maxlength="16" placeholder="Name" autocomplete="off"></label>
+        <section class="panel">
+            <h2>Play together</h2>
+            <div class="actions">
+                <button class="btn" id="tv-btn">📺 Host on this big screen</button>
+                <button class="btn ghost" id="host-btn">🕹️ I’ll work the machine here</button>
+            </div>
+        </section>
+        <section class="panel join">
+            <h2>Join a room</h2>
+            <div class="actions">
+                <input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+                <button class="btn" id="join-btn">Join</button>
+            </div>
+            <p class="note">In a headset? Join with the code, then choose to work the machine.</p>
+        </section>
+        <section class="panel">
+            <h2>On your own</h2>
+            <div class="actions">
+                <button class="btn ghost" id="solo-btn">Practise (manual included)</button>
+                <button class="btn ghost" id="solo-vr" hidden>🥽 Practise in VR</button>
+                <a class="btn ghost" href="?mode=demo">👁 Watch a demo</a>
+            </div>
+        </section>
+        <p id="notice" class="note"></p>
+        <a class="back" href="index.html">← all games</a>
+    </main>
+
+    <section id="lobby" hidden>
+        <h1>The Contraption</h1>
+        <div id="room-code">----</div>
+        <div id="qr" class="qr" hidden></div>
+        <ul id="roster"></ul>
+        <p id="lobby-status" class="note"></p>
+        <button class="btn" id="claim-btn" hidden>🕹️ I’ll work the machine</button>
+        <div id="enter-btns" class="actions" hidden>
+            <button class="btn" id="enter-vr" hidden>🥽 Step inside in VR</button>
+            <button class="btn ghost" id="enter-screen">🖥 Step inside on this screen</button>
+        </div>
+        <button class="btn" id="start-btn" hidden>▶ Depart</button>
+        <button class="btn ghost" id="leave-btn">Leave</button>
+    </section>
+
+    <section id="cabin-wrap" hidden>
+        <div id="cabin"></div>
+        <button class="btn ghost" id="quit-btn">☰ Back</button>
+        <div id="practice" hidden></div>
+        <div id="cabin-hud"></div>
+        <div id="log" hidden></div>
+    </section>
+
+    <section id="crew" hidden>
+        <div id="crew-top"></div>
+        <div id="lamps"></div>
+        <div id="pages"></div>
+    </section>
+
+    <section id="tv" hidden>
+        <canvas id="tv-canvas" aria-label="The time machine, seen from outside"></canvas>
+        <div id="tv-hud"><div id="tv-clock"></div><div id="tv-jump"></div><div id="tv-strikes" class="strikes"></div><div id="tv-lamps"></div></div>
+        <div id="tv-log" hidden></div>
+    </section>
+
+    <div id="demo-tag" hidden>Demo <a href="contraption.html">Play it yourself</a></div>
+
+    <div class="audio-togs">
+        <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
+        <button id="tog-sfx" title="Sound effects on/off" onclick="toggleSfx()">🔊</button>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <script src="common.js?v=20261223-de5c0c7"></script>
+    <script src="p2p.js?v=20261223-de5c0c7"></script>
+    <script src="ambient.js?v=20261223-de5c0c7"></script>
+    <script src="retro-rooms.js?v=12"></script>
+    <script src="contraption-play.js?v=1"></script>
+    <script src="contraption-tv.js?v=1"></script>
+    <script>
+        // Audio flags and the slow pad that ambient.js plays.
+        const AMBIENT_CHORDS = [[147, 220, 277], [131, 196, 247], [117, 175, 233], [131, 208, 262]];
+        let musicOn = true, sfxOn = true;
+        try { musicOn = localStorage.getItem('contraption-music') !== '0'; sfxOn = localStorage.getItem('contraption-sfx') !== '0'; } catch (_) {}
+        function toggleMusic() { musicOn = !musicOn; try { localStorage.setItem('contraption-music', musicOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-music').classList.toggle('off', !musicOn); if (musicOn) startPad(); else stopPad(); }
+        function toggleSfx() { sfxOn = !sfxOn; try { localStorage.setItem('contraption-sfx', sfxOn ? '1' : '0'); } catch (_) {} document.getElementById('tog-sfx').classList.toggle('off', !sfxOn); }
+        if (!musicOn) document.getElementById('tog-music').classList.add('off');
+        if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
+    </script>
+    <script src="contraption.js?v=1"></script>
+</body>
+</html>
