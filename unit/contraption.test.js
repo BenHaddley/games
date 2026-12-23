@@ -282,3 +282,20 @@ test('the inside of the machine has its own look for every view outside', () => 
     for (const t of Object.values(Inside.THEMES)) assert.ok(typeof Inside.MOTIFS[t.motif] === 'function' && t.floor.length === 3);
     assert.equal(new Set(Object.values(Inside.THEMES).map(t => t.plate.join() + t.wood.join())).size, Object.keys(Inside.THEMES).length);
 });
+
+test('each place gets a shader of its own, and the journey says which to build first', () => {
+    const Sky = require('../contraption-sky.js'), Eras = require('../contraption-eras.js');
+    const world = scene => Sky.fragment(scene).match(/vec3 world\(float s, vec3 rd\) \{ (.*) \}\n/)[1];
+    for (const name in Sky.SCENES) {
+        const [, painter] = world({ name }).match(/^return (\w+)\(rd\);$/);
+        assert.ok(Sky.fragment({ name }).includes(`vec3 ${painter}(vec3 rd)`), name);
+    }
+    assert.equal(world({ name: 'pharaohs' }), 'return egypt(rd);');
+    // the time tunnel also draws where it is headed, seen through the peephole
+    assert.match(world({ name: 'vortex', to: 'moon' }), /return tunnel\(rd\); return moonscape\(rd\);/);
+    assert.equal(Sky.variant({ name: 'vortex', to: 'moon' }), 'vortex>moon');
+    const route = ['moon', 'ice', 'home'], faults = [{ fixed: false }, { fixed: false }];
+    const keys = state => Eras.ahead(state).map(Sky.variant);
+    assert.deepEqual(keys({ phase: 'lobby', route, jump: 0, faults: [] }).slice(0, 4), ['dino', 'vortex>moon', 'space', 'moon']);
+    assert.deepEqual(keys({ phase: 'jump', route, jump: 1, faults }).slice(0, 3), ['moon', 'vortex>ice', 'space']);
+});

@@ -72,8 +72,8 @@ bare-hand pinch all press it; one squeeze is one press; stations wrap round you 
 
 ## The view outside
 
-`contraption-sky.js` is one fragment shader that gives the colour seen in any direction for each of
-sixteen scenes (the twelve places, dinosaurs, home, the time tunnel, space). The cabin draws it into
+`contraption-sky.js` holds the fragment shader code that gives the colour seen in any direction for each of
+sixteen scenes (the twelve places, dinosaurs, home, the time tunnel, space), compiled a scene at a time and ahead of need. The cabin draws it into
 one all-round picture behind the glass, repainted a strip at a time; the big screen
 runs it on an offscreen WebGL canvas, panning round the same view as the windows. No downloaded pictures. `contraption-eras.js` decides which
 scene and what the dashboard says.

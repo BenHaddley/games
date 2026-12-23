@@ -26,6 +26,14 @@ const ContraptionEras = (() => {
         return k > .5 ? { name: 'space' } : { name: 'vortex', to };
     }
 
+    // every view this journey can show, starting with the present one: the order to get them ready in
+    function ahead(state) {
+        const all = [{ name: 'dino' }];
+        for (const to of state?.route || ROUTE) all.push({ name: 'vortex', to }, { name: 'space' }, { name: to });
+        const now = skyFor(state), i = Math.max(0, all.findIndex(s => s.name === now.name && s.to === now.to));
+        return [...all.slice(i), ...all.slice(0, i)];
+    }
+
     // ── the dashboard: when and where we are, right now ───────────────────
     const yearName = y => y <= -1e6 ? `${Math.round(-y / 1e6)} MILLION BC` : y < 0 ? `${-y} BC` : `AD ${y}`;
     function readout(state) {
@@ -66,6 +74,6 @@ const ContraptionEras = (() => {
         at(x, y, s, () => { g.strokeStyle = c; g.lineWidth = 2.2; g.lineCap = g.lineJoin = 'round'; GLYPH[i % GLYPH.length](c); });
     }
     const stamp = (ctx, i, x, y, s) => { g = ctx; glyph(i, x, y, s); };
-    return { sceneFor, skyFor, readout, glyph: stamp, STOPS };
+    return { ahead, sceneFor, skyFor, readout, glyph: stamp, STOPS };
 })();
 if (typeof module !== 'undefined') module.exports = ContraptionEras;

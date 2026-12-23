@@ -165,9 +165,9 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     const Sky = ContraptionSky;
     const glyphs = new THREE.CanvasTexture(Sky.glyphSheet()); glyphs.wrapS = glyphs.wrapT = THREE.RepeatWrapping;
     const uniforms = { uTime: { value: 0 }, uScene: { value: 0 }, uDest: { value: 0 }, uPeep: { value: 0 }, uAspect: { value: 1 }, uMode: { value: 0 }, uGlyphs: { value: glyphs } };
-    const painterScene = new THREE.Scene(), flat = new THREE.Camera();
-    const quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms, vertexShader: Sky.VERT, fragmentShader: Sky.FRAG, depthTest: false, depthWrite: false }));
-    quadMesh.frustumCulled = false; painterScene.add(quadMesh);
+    const flat = new THREE.Camera();
+    const quad = new THREE.PlaneGeometry(2, 2);
+    const painters = new Map();                 // one small program per place, built as needed
     const target = (w, h) => new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
     const shows = (side) => new THREE.ShaderMaterial({ side, uniforms: { map: { value: null }, light: { value: 1 } },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -175,6 +175,30 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
     // two pictures, so one is never shown half painted
     const round = { pics: [target(2048, 1024), target(2048, 1024)], mat: shows(THREE.BackSide), front: 0, strip: 0 };
     cabin.add(mesh(new THREE.SphereGeometry(12, 48, 24), round.mat, 0, 1.55, 0));
+    // Starts building a place's painter if need be. It is ready at once where the compiler cannot work
+    // in the background, and otherwise when the background work is done.
+    function painter(scene) {
+        const key = Sky.variant(scene);
+        let p = painters.get(key);
+        if (p) return p;
+        p = { scene: new THREE.Scene(), ready: false };
+        const quadMesh = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms, vertexShader: Sky.VERT, fragmentShader: Sky.fragment(scene), depthTest: false, depthWrite: false }));
+        quadMesh.frustumCulled = false; p.scene.add(quadMesh); painters.set(key, p);
+        // compile as it will be drawn: into a picture, not the screen (Three.js builds those differently)
+        const xr = renderer.xr.enabled, was = renderer.getRenderTarget();
+        renderer.xr.enabled = false; renderer.setRenderTarget(round.pics[0]);
+        renderer.compileAsync(p.scene, flat).then(() => { p.ready = true; });
+        renderer.setRenderTarget(was); renderer.xr.enabled = xr;
+        return p;
+    }
+    const inBackground = renderer.getContext().getExtension('KHR_parallel_shader_compile');
+    let warmed = 0;
+    function warm() {                           // the places still to come, one at a time and spaced out
+        if (!inBackground && state.phase === 'jump') return;   // not while somebody is against the clock
+        const next = ContraptionEras.ahead(state).find(s => !painters.has(Sky.variant(s)));
+        if (!next || performance.now() - warmed < 500) return;
+        warmed = performance.now(); painter(next);
+    }
     function paint(pic, scene, mode, progress, time, strip = -1, strips = 4) {
         const v = Sky.settings(scene, progress), xr = renderer.xr.enabled, was = renderer.getRenderTarget();
         for (const k in v) uniforms[k].value = v[k];
@@ -182,10 +206,10 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         pic.scissorTest = strip >= 0;
         if (strip >= 0) pic.scissor.set(strip * pic.width / strips, 0, pic.width / strips, pic.height);
         renderer.xr.enabled = false; renderer.setRenderTarget(pic);
-        renderer.render(painterScene, flat);
+        renderer.render(painter(scene).scene, flat);
         renderer.setRenderTarget(was); renderer.xr.enabled = xr;
     }
-    let skyKey = '', clockNow = 0, skyTime = 0, lastPhase = '';
+    let skyKey = '', viewing = null, clockNow = 0, skyTime = 0, lastPhase = '';
     // A device that cannot keep up gets one small still picture of each place instead of a moving one.
     let lite = false, slow = 0;
     function goLite() {
@@ -199,19 +223,21 @@ export function createCabin(container, { onControl, onPress = () => {}, onSessio
         still ||= lite;
         if (!still) clockNow += dt;
         const now = still ? 3 : clockNow;
-        const view = ContraptionEras.skyFor(state), key = view.name + (view.to || '');
-        if (key !== skyKey) {                                 // somewhere new: all at once, then fade up
-            skyKey = key; round.strip = 0;
-            paint(round.pics[round.front], view, 0, 0, now);
+        const wanted = ContraptionEras.skyFor(state), key = Sky.variant(wanted), there = painter(wanted);
+        warm();
+        if (key !== skyKey && there.ready) {                  // somewhere new: all at once, then fade up
+            skyKey = key; viewing = wanted; round.strip = 0;
+            paint(round.pics[round.front], viewing, 0, 0, now);
             round.mat.uniforms.map.value = round.pics[round.front].texture;
             round.mat.uniforms.light.value = still ? .85 : 0;
         }
         const light = round.mat.uniforms.light;
         light.value = Math.min(.85, light.value + dt * 1.4);
+        if (!viewing) return;                                 // the first place is still being built
         if (!still) {                                         // a strip a frame (thinner in a headset), then swap
             const strips = session ? 8 : 4;
             if (!round.strip) skyTime = now;
-            paint(round.pics[1 - round.front], view, 0, 0, skyTime, round.strip, strips);
+            paint(round.pics[1 - round.front], viewing, 0, 0, skyTime, round.strip, strips);
             if (++round.strip >= strips) { round.strip = 0; round.front = 1 - round.front; round.mat.uniforms.map.value = round.pics[round.front].texture; }
         }
     }

@@ -97,7 +97,10 @@ const ContraptionTV = (() => {
             const done = faults.length ? faults.filter(f => f.fixed).length / faults.length : 0;
             const size = lite ? .3 : .6, key = [scene.name, scene.to, done, w, h].join();
             if (outside) {
-                if (!lite || key !== painted) { outside.draw(Math.round(w * size), Math.round(h * size), scene, still || lite ? 3 : clockNow, done, pan); painted = key; }
+                if ((!lite || key !== painted) && outside.draw(Math.round(w * size), Math.round(h * size), scene, still || lite ? 3 : clockNow, done, pan)) painted = key;
+                // with no compiling in the background, only get ahead while nobody is against the clock
+                if (outside.parallel || state.phase !== 'jump') outside.warm(ContraptionEras.ahead(state));
+                g.fillStyle = '#140d28'; g.fillRect(0, 0, w, h);
                 g.drawImage(outside.canvas, 0, 0, w, h);
             }
             else { g.fillStyle = '#140d28'; g.fillRect(0, 0, w, h); }

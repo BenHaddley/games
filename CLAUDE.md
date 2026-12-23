@@ -721,12 +721,14 @@ return anything that gives the answer away. **The big screen must never show the
 checks it. **Interaction must stay forgiving** (the player asked): invisible touch areas far bigger than
 the picture, snap aiming with hysteresis, any button, a cooldown; `tests/contraption-xr.e2e.spec.js` aims
 off-centre on purpose. New controls need their own touch area that does not overlap a neighbour. Scenery
-(TV background, and the 360° view through the cabin windows) is one shader, `contraption-sky.js`;
+(TV background, and the 360° view through the cabin windows) is shader code in `contraption-sky.js`;
 `contraption-eras.js` picks the scene and writes the dashboard; the dozen destinations are `STOPS` in `contraption-play.js`.
 The cabin's own decoration follows the view outside (`contraption-interior.js`, one theme per scene). A hosting TV
 plays a briefing first (`contraption-intro.js`; `?brief=0` turns it off, as tests do). Neil's taste, learned the
 hard way: no people or animals in the view outside (silly whether they moved or not), no porthole, no pillars.
-A browser with no graphics chip gets still scenery, and still freezes ~12 s compiling the shader.
+Each place is compiled as its own program (`ContraptionSky.fragment(scene)`; one program for all of them took seconds
+to build), got ready ahead of time in journey order (`ContraptionEras.ahead`). A browser with no graphics chip gets
+still scenery.
 
 ## Giant's Pantry (WebXR)
 

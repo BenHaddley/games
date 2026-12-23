@@ -937,24 +937,7 @@ vec3 space(vec3 rd) {
     return c;
 }
 
-vec3 world(float s, vec3 rd) {
-    if (s < 0.5) return jungle(rd);
-    if (s < 1.5) return egypt(rd);
-    if (s < 2.5) return sea(rd);
-    if (s < 3.5) return home(rd);
-    if (s < 4.5) return tunnel(rd);
-    if (s < 5.5) return space(rd);
-    if (s < 6.5) return iceage(rd);
-    if (s < 7.5) return henge(rd);
-    if (s < 8.5) return athens(rd);
-    if (s < 9.5) return rome(rd);
-    if (s < 10.5) return maya(rd);
-    if (s < 11.5) return fjord(rd);
-    if (s < 12.5) return easter(rd);
-    if (s < 13.5) return greatwall(rd);
-    if (s < 14.5) return west(rd);
-    return moonscape(rd);
-}
+//WORLD
 void main() {
     vec3 rd; vec3 c;
     if (uMode == 0) {                              // matches the inside of a sphere
@@ -974,6 +957,17 @@ void main() {
     gl_FragColor = vec4(pow(clamp(c, 0.0, 1.0), vec3(0.96)), 1.0);
 }`;
     const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+    // One program for all sixteen places takes seconds to compile, so each place gets its own: the
+    // compiler throws away everything world() does not call. The time tunnel also needs the place
+    // glimpsed through its peephole.
+    const PAINTERS = ['jungle', 'egypt', 'sea', 'home', 'tunnel', 'space', 'iceage', 'henge', 'athens', 'rome', 'maya', 'fjord', 'easter', 'greatwall', 'west', 'moonscape'];
+    const variant = scene => scene.name === 'vortex' && scene.to && scene.to !== 'vortex' ? 'vortex>' + scene.to : scene.name;
+    function fragment(scene) {
+        const [here, there] = variant(scene).split('>').map(n => PAINTERS[SCENES[n]]);
+        const pick = there ? `if (abs(s - ${SCENES.vortex}.0) < 0.5) return ${here}(rd); return ${there}(rd);` : `return ${here}(rd);`;
+        return FRAG.replace('//WORLD', () => `vec3 world(float s, vec3 rd) { ${pick} }`);
+    }
 
     // the picture writing on the temple stones, drawn once
     function glyphSheet() {
@@ -996,37 +990,58 @@ void main() {
         const canvas = document.createElement('canvas');
         const gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: true });
         if (!gl) return null;
-        const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-        let program;
-        try {
-            program = gl.createProgram();
-            gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 vUv; void main() { vUv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }'));
-            gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAG));
-            gl.linkProgram(program);
-            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-        } catch (e) { console.warn('contraption sky:', e.message); return null; }
-        gl.useProgram(program);
+        const parallel = gl.getExtension('KHR_parallel_shader_compile');
+        const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
+        const vertex = shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 vUv; void main() { vUv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }');
+        const programs = new Map();
+        // Starts building a place's program if need be; says whether it can be used yet. Asking for
+        // the link status waits for the compiler, so where it can work in the background, ask that first.
+        function ready(scene) {
+            const key = variant(scene);
+            let p = programs.get(key);
+            if (!p) {
+                p = { program: gl.createProgram(), fragment: shader(gl.FRAGMENT_SHADER, fragment(scene)), where: null };
+                gl.attachShader(p.program, vertex); gl.attachShader(p.program, p.fragment);
+                gl.bindAttribLocation(p.program, 0, 'p'); gl.linkProgram(p.program);
+                programs.set(key, p);
+            }
+            if (p.where || p.failed) return !p.failed;
+            if (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR)) return false;
+            if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) { p.failed = true; console.warn('contraption sky:', key, gl.getShaderInfoLog(p.fragment) || gl.getProgramInfoLog(p.program)); return false; }
+            p.where = {};
+            for (const n of ['uTime', 'uScene', 'uDest', 'uPeep', 'uAspect', 'uMode', 'uGlyphs', 'uYaw']) p.where[n] = gl.getUniformLocation(p.program, n);
+            return true;
+        }
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-        const at = gl.getAttribLocation(program, 'p'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glyphSheet());
         gl.generateMipmap(gl.TEXTURE_2D);
-        const where = {};
-        for (const n of ['uTime', 'uScene', 'uDest', 'uPeep', 'uAspect', 'uMode', 'uGlyphs', 'uYaw']) where[n] = gl.getUniformLocation(program, n);
+        let warmed = 0;
         return {
-            canvas, weak: weak(gl),
+            canvas, weak: weak(gl), parallel: !!parallel,
+            // get the places still to come ready, one at a time and spaced out
+            warm(scenes) {
+                const next = scenes.find(s => !programs.get(variant(s))?.where && !programs.get(variant(s))?.failed);
+                if (!next || performance.now() - warmed < 500) return;
+                warmed = performance.now(); ready(next);
+            },
+            // false while this place is still being built: the canvas keeps the last picture
             draw(w, h, scene, time, progress, yaw = 0) {
+                if (!ready(scene)) return false;
+                const { program, where } = programs.get(variant(scene));
                 if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
                 gl.viewport(0, 0, w, h);
+                gl.useProgram(program);
                 const v = settings(scene, progress);
                 gl.uniform1i(where.uMode, 1); gl.uniform1f(where.uYaw, yaw); gl.uniform1f(where.uAspect, w / h); gl.uniform1f(where.uTime, time);
                 for (const k in v) gl.uniform1f(where[k], v[k]);
                 gl.drawArrays(gl.TRIANGLES, 0, 3);
-                return canvas;
+                return true;
             }
         };
     }
-    return { SCENES, FRAG, VERT, glyphSheet, settings, weak, offscreen };
+    return { SCENES, VERT, variant, fragment, glyphSheet, settings, weak, offscreen };
 })();
 if (typeof module !== 'undefined') module.exports = ContraptionSky;
