@@ -420,7 +420,8 @@ float box(vec3 rd, vec3 lo, vec3 hi, out vec3 n) {
     float tin = max(max(a.x, a.y), a.z), tout = min(min(b.x, b.y), b.z);
     n = vec3(0);
     if (tin > tout || tin < 0.0) return 1e5;
-    n = tin == a.x ? vec3(-sign(rd.x), 0, 0) : tin == a.y ? vec3(0, -sign(rd.y), 0) : vec3(0, 0, -sign(rd.z));
+    // 0.0, not 0: on Windows sign() gives a whole number, and with three of those the compiler cannot choose a vec3
+    n = tin == a.x ? vec3(-sign(rd.x), 0.0, 0.0) : tin == a.y ? vec3(0.0, -sign(rd.y), 0.0) : vec3(0.0, 0.0, -sign(rd.z));
     return tin;
 }
 // flat ground with two tones of growth, lit; returns how far off it is

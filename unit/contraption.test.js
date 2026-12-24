@@ -329,3 +329,21 @@ test('what is shared of each fault shows its moving parts, never what has to be 
     }
     assert.equal(seen.size, C.KINDS.length, `saw ${[...seen]}`);
 });
+
+// Windows draws WebGL through Direct3D, where sign() gives a whole number. vec3(-sign(x), 0, 0) is then
+// three whole numbers, the compiler cannot choose between the vec3s it has, and the screen goes white.
+test('the scenery never mixes sign() with bare whole numbers in a vector', () => {
+    const Sky = require('../contraption-sky.js');
+    for (const name in Sky.SCENES) {
+        const source = Sky.fragment({ name }).replace(/\/\/.*$/gm, '');
+        for (const m of source.matchAll(/\bvec[234]\(/g)) {
+            const args = ['']; let depth = 1;
+            for (let i = m.index + m[0].length; depth; i++) {
+                const c = source[i]; if (c === '(') depth++; if (c === ')') depth--;
+                if (c === ',' && depth === 1) args.push(''); else if (depth) args[args.length - 1] += c;
+            }
+            const whole = args.some(a => /^\s*-?\d+\s*$/.test(a)), sign = args.some(a => /\bsign\(/.test(a));
+            assert.ok(!(whole && sign), `${name}: vec(${args.join(',')})`);
+        }
+    }
+});
