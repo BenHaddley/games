@@ -170,11 +170,15 @@ test('the copycat pages never tell you to copy', () => {
 
 test('a voyage picks two places out of twenty-two, visits them in any order, and ends at home', () => {
     assert.equal(Object.keys(C.STOPS).length, 22);
-    const g = C.newGame(5), routes = new Set(), seen = new Set(), ways = new Set();
+    const g = C.newGame(5), routes = new Set(), seen = new Set(), ways = new Set(), starts = new Set();
     for (let i = 0; i < 60; i++) {
-        g.phase = 'lobby';
+        g.phase = 'home';
+        const before = g.from;
         C.start(g);
         const [a, b, last] = g.route;
+        assert.notEqual(g.from, before, 'a new adventure starts somewhere else');
+        assert.ok(g.from in C.STOPS && g.from !== a && g.from !== b);
+        starts.add(g.from);
         assert.equal(last, 'home');
         assert.notEqual(a, b); ways.add(C.STOPS[a].year < C.STOPS[b].year);
         routes.add(g.route.join()); seen.add(a); seen.add(b);
@@ -182,11 +186,15 @@ test('a voyage picks two places out of twenty-two, visits them in any order, and
     }
     assert.ok(routes.size > 20 && seen.size === 22, `${routes.size} routes, ${seen.size} places`);
     assert.equal(ways.size, 2, 'sometimes forwards in time, sometimes back');
+    assert.ok(starts.size > 15, `${starts.size} starting places`);
+    assert.ok(new Set(Array.from({ length: 40 }, (_, i) => C.newGame(i * 7777777).from)).size > 12, 'first adventures vary too');
     g.phase = 'lobby'; g.wanted = ['moon', 'ice']; C.start(g);
     assert.deepEqual(g.route, ['moon', 'ice', 'home']);
+    g.phase = 'lobby'; g.from = 'moon'; C.start(g);
+    assert.ok(!['moon', 'ice'].includes(g.from), 'never start where we were asked to go');
 });
 
-test('stranded among the dinosaurs: nothing moves until something is mended, and every place can be seen', () => {
+test('stranded: nothing moves until something is mended, and every place can be seen', () => {
     const Eras = require('../contraption-eras.js'), Sky = require('../contraption-sky.js');
     const at = (jump, done, of = 3) => ({ phase: 'jump', jump, faults: Array.from({ length: of }, (_, i) => ({ fixed: i < done })) });
     assert.deepEqual([0, 1, 2].map(n => Eras.skyFor(at(1, n)).name), ['pharaohs', 'vortex', 'space']);
@@ -195,6 +203,8 @@ test('stranded among the dinosaurs: nothing moves until something is mended, and
     assert.equal(Eras.sceneFor(at(0, 1)).name, 'vortex');
     assert.equal(Eras.skyFor({ phase: 'jump', jump: 2, route: ['west', 'ice', 'home'], faults: [{ fixed: false }] }).name, 'ice', 'where the last jump ended');
     assert.equal(Eras.skyFor({ phase: 'home', jump: 2 }).name, 'home');
+    for (const state of [{ phase: 'lobby', jump: 0 }, at(0, 0)]) assert.equal(Eras.skyFor({ ...state, from: 'venice' }).name, 'venice');
+    assert.equal(Eras.skyFor({ phase: 'dino', jump: 0, from: 'venice' }).name, 'dino', 'a failed jump is still dinosaurs');
     for (const name of [...Object.keys(C.STOPS), 'dino', 'home', 'space', 'vortex']) assert.ok(name in Sky.SCENES, name);
     assert.equal(new Set(Object.values(Sky.SCENES)).size, Object.keys(Sky.SCENES).length);
 });
@@ -298,4 +308,24 @@ test('each place gets a shader of its own, and the journey says which to build f
     const keys = state => Eras.ahead(state).map(Sky.variant);
     assert.deepEqual(keys({ phase: 'lobby', route, jump: 0, faults: [] }).slice(0, 4), ['dino', 'vortex>moon', 'space', 'moon']);
     assert.deepEqual(keys({ phase: 'jump', route, jump: 1, faults }).slice(0, 3), ['moon', 'vortex>ice', 'space']);
+});
+
+test('what is shared of each fault shows its moving parts, never what has to be said out loud', () => {
+    const seen = new Set();
+    for (let seed = 1; seed < 40; seed++) {
+        const g = C.newGame(seed); C.start(g);
+        for (let n = 0; n < 12 && g.phase === 'jump'; n++) {
+            for (const f of C.status(g).faults.filter(x => !x.fixed)) {
+                seen.add(f.kind);
+                const text = JSON.stringify(f.peek), real = g.faults.find(x => x.kind === f.kind);
+                assert.ok(f.peek.cells.length && f.peek.line, f.kind);
+                assert.ok(!/\b(red|blue|green|yellow|circle|square|triangle)\b/i.test(text), `${f.kind} gives away a colour or shape: ${text}`);
+                if (real.word) assert.ok(!text.includes(real.word), text);
+                if (f.kind === 'tray') assert.ok(!text.includes(real.answer), text);
+                if (f.kind === 'glyphs') assert.ok(real.buttons.every(b => !text.includes(b)), text);
+            }
+            const move = C.nextMove(g); if (!move) break; C.act(g, move);
+        }
+    }
+    assert.equal(seen.size, C.KINDS.length, `saw ${[...seen]}`);
 });

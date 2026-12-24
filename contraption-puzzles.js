@@ -182,7 +182,7 @@ const ContraptionPuzzles = (() => {
         },
         press(f, what) { return /^[0-3]$/.test(what) ? Number(what) === f.answer ? 'done' : 'strike' : false; },
         see: f => ({ word: f.word, labels: f.labels }),
-        cards: f => [0, 1, 2, 3].map(i => [`Tickets · page ${i + 1}`, ['SPELLING matters: make the operator spell the ticket.', ...f.list.slice(i * 3, i * 3 + 3).map(x => `${x.word} (${x.meaning}): ${CORNERS[x.to]}.`)]]),
+        cards: f => [0, 1, 2, 3].map(i => [`Tickets · page ${i + 1}`, ['SPELLING matters: make the controller spell the ticket.', ...f.list.slice(i * 3, i * 3 + 3).map(x => `${x.word} (${x.meaning}): ${CORNERS[x.to]}.`)]]),
         solve: f => String(f.answer), wrong: f => String((f.answer + 1) % 4),
         clue(f, level) {
             const n = f.list.findIndex(x => x.word === f.word);

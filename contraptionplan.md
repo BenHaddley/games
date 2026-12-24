@@ -3,7 +3,7 @@
 One player is shut inside a wheezing time machine (a VR headset, or a screen). Everyone else holds the
 instruction manual on their phones and cannot see the machine. Talk, or land among the dinosaurs.
 
-The story: the crew are stranded among the dinosaurs, and three jumps through time get them home
+The story: the crew are stranded somewhere in time (a random place), and three jumps get them home
 (two of twenty-two places, then home). Failing a jump sends the dinosaurs after them.
 
 **Inspired by** Keep Talking and Nobody Explodes (one person sees, the others read). The name, machine,

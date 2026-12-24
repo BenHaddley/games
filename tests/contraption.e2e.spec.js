@@ -51,10 +51,12 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
     const errors = [];
     const tv = await open(browser, TV, '/contraption.html?brief=0', errors);
     await tv.locator('#tv-btn').click();
-    await expect(tv.locator('#room-code')).toHaveText(/^[A-Z]{4}$/, { timeout: 30_000 });
-    const code = await tv.locator('#room-code').textContent();
+    await expect(tv.locator('#tv-lobby .cxl-code')).toHaveText(/^[A-Z]{4}$/, { timeout: 30_000 });
+    const code = await tv.locator('#tv-lobby .cxl-code').textContent();
     const join = async (name, size) => {
         const p = await open(browser, size, `/contraption.html?room=${code}`, errors);
+        await expect(p.locator('#join-btn')).toBeVisible();
+        await expect(p.locator('#tv-btn, #host-btn, #solo-btn'), 'a scanned code offers joining and nothing else').toHaveCount(0);
         await p.locator('#name').fill(name); await p.locator('#join-btn').click();
         await expect(p.locator('#lobby')).toBeVisible({ timeout: 30_000 });
         return p;
@@ -63,9 +65,14 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
     await tv.screenshot({ path: 'screenshots/contraption-tv-lobby.png' });
     await op.locator('#claim-btn').click();
     await expect(op.locator('#enter-screen')).toBeVisible();
+    await expect(ann.locator('#claim-btn'), 'once the seat is taken nobody else is offered it').toBeHidden();
+    await expect(ben.locator('#claim-btn')).toBeHidden();
+    await ann.evaluate(() => window.contraption.room.send({ type: 'claim' }));
+    await ann.waitForTimeout(800);
+    expect(await tv.evaluate(() => window.contraption.view.opName), 'and cannot take it anyway').toBe('Sam');
     await op.locator('#blots-btn').click();
     await expect(ann.locator('#blots-btn')).toContainText('OFF');
-    await expect(tv.locator('#blots-btn')).toContainText('OFF');
+    await expect(tv.locator('#tv-lobby')).toContainText('Torn-out words: OFF');
     await op.locator('#blots-btn').click();
     await expect(ann.locator('#blots-btn')).toContainText('ON');
     await op.locator('#enter-screen').click();
@@ -75,6 +82,13 @@ test('a room: the TV never sees the machine, the crew read, the operator works',
     await tap(op, 'depart');
     await expect(ann.locator('#pages .card').first()).toBeVisible({ timeout: 15_000 });
     await expect(ben.locator('#pages .card').first()).toBeVisible();
+    await expect(tv.locator('#tv-help article')).toHaveCount(2);
+    await expect(tv.locator('#tv-help')).toContainText('Ask Sam');
+    await expect(tv.locator('#tv-help .who').first()).toContainText(/Ann|Ben/);
+    await expect(tv.locator('#tv-journey li')).toHaveCount(4);
+    await expect(tv.locator('#tv-help .peek')).toHaveCount(2);
+    await expect(ann.locator('#pages .peek')).toHaveCount(2);
+    await tv.screenshot({ path: 'screenshots/contraption-tv-jump.png' });
     await ann.screenshot({ path: 'screenshots/contraption-manual.png' });
     // tapping a fault's name shows only its pages (and any torn scraps); tapping again shows all
     const pages = () => ann.locator('#pages .card:not(.scrap)').count();
@@ -138,5 +152,26 @@ test('every new fault can be worked by clicking it, and draws', async ({ page })
         expect(await page.evaluate(() => window.contraption.game.faults.every(f => f.fixed)), pair.join()).toBe(true);
         expect(await page.evaluate(() => window.contraption.game.mistakes), pair.join()).toBe(0);
     }
+    expect(errors).toEqual([]);
+});
+
+test('the three simulations play themselves', async ({ page }) => {
+    const errors = []; watch(page, errors);
+    await page.setViewportSize(TV);
+    await page.goto('/contraption.html?mode=tvsimulation&seed=4');
+    await expect(page.locator('#tv-lobby')).toContainText('controller');
+    await page.screenshot({ path: 'screenshots/contraption-sim-tv-lobby.png' });
+    await expect(page.locator('#tv-help article')).toHaveCount(2, { timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => window.contraption.game.seq), { timeout: 30_000, message: 'the bot presses things' }).toBeGreaterThan(3);
+    await page.screenshot({ path: 'screenshots/contraption-sim-tv.png' });
+    await page.setViewportSize(PHONE);
+    await page.goto('/contraption.html?mode=playersimulation&seed=4');
+    await expect(page.locator('#pages .card').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('#pages .peek').first()).toBeVisible();
+    await page.screenshot({ path: 'screenshots/contraption-sim-player.png' });
+    await page.setViewportSize(TV);
+    await page.goto('/contraption.html?mode=controllersimulation&seed=4');
+    await expect(page.locator('#demo-tag')).toContainText('Controller sim');
+    await expect.poll(() => page.evaluate(() => window.contraption.game?.seq ?? 0), { timeout: 60_000 }).toBeGreaterThan(1);
     expect(errors).toEqual([]);
 });

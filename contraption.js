@@ -5,7 +5,9 @@
     const C = Contraption;
     const $ = id => document.getElementById(id);
     const params = new URLSearchParams(location.search);
-    const DEMO = params.get('mode') === 'demo';
+    const MODE = params.get('mode');
+    const DEMO = MODE === 'demo' || MODE === 'controllersimulation';          // the controller's view plays itself
+    const SIM = MODE === 'tvsimulation' ? 'tv' : MODE === 'playersimulation' ? 'player' : '';
     const MAX = 7;
 
     let room = null, game = null, solo = false;
@@ -15,6 +17,7 @@
     let cabin = null, cabinLoading = null, inside = false, vrOK = false;
     let tv = null, seen = 0, lastPublish = 0, lastTick = performance.now(), botT = 0, lastKey = '', shownKind = '';     // which fault's pages a crew phone is showing; '' is all
 
+    let homeCode = (params.get('room') || '').toUpperCase().slice(0, 4), lobbyHTML = '';
     let intro = null, introView = null, speaking = false, briefArt = null, wantBrief = false;
     const briefed = new Set();                    // names that have sat through it, on this big screen
     const isHost = () => !!game && !!room && (room.mode === 'host' || room.mode === 'tv');
@@ -78,7 +81,12 @@
             notice,
             onRoster: roster,
             onInput: (id, msg, captain) => hostInput(id, msg, captain),
-            onView: v => { if (!v || v.phase === 'menu') { if (view) leave(); return; } if (v.contraption) { view = v; if (isBig()) { frame = null; show(); } } },
+            onView: v => {
+                if (!v || v.phase === 'menu') { if (view) leave(); return; }
+                if (!v.contraption) return;
+                view = v;
+                if (isBig()) { frame = null; show(); }
+            },
             onFrame: f => { if (f.clues && !f.sheets && !f.machine) { tvClues = f.clues; show(); return; } frame = f; show(); }
         });
         return room;
@@ -100,6 +108,8 @@
         else if (msg.type === 'skipintro' && (captain || id === operator)) skipIntro();
         else if (msg.type === 'skipvote' && id !== operator) castVote(id, msg.kind);
         else if (msg.type === 'blots' && (captain || id === operator)) setBlots(!!msg.on);
+        else if (msg.type === 'unclaim' && id === operator) unclaim();
+        else if (msg.type === 'howto' && (captain || id === operator)) briefAgain();
         else if (msg.type === 'press' && id === operator) pressed(String(msg.id));
     }
     // torn-out words, on unless this host last switched them off; only changed between voyages
@@ -112,9 +122,19 @@
     // the operator's seat changes hands between voyages, or when its owner has gone
     function claim(id, name) {
         const current = room.roster().find(r => r.id === operator);
-        const free = !current || !current.online || game.phase === 'lobby' || game.phase === 'home';
-        if (!free || !name) return;
+        if ((current && current.online) || !name) return;               // taken is taken, until they give it up or go
         operator = id; operatorName = name; publish();
+    }
+    function unclaim() {
+        if (room.mode === 'host' || (game.phase !== 'lobby' && game.phase !== 'home')) return;
+        operator = null; operatorName = ''; publish();
+    }
+    // the captain asks for the Professor again
+    function briefAgain() {
+        if (room.mode !== 'tv' || intro || (game.phase !== 'lobby' && game.phase !== 'home')) return;
+        wantBrief = true;
+        if (crewRows().length && room.roster().some(r => r.id === operator && r.online)) go();
+        else { intro = ContraptionIntro.director(speak, game.blots); wantBrief = false; publish(); }
     }
     const crewRows = () => room.roster().filter(r => r.online && r.id !== operator);
     function go() {
@@ -136,9 +156,9 @@
     }
     function hostView() {
         const rows = room ? room.roster() : [];
-        return { contraption: 1, ...C.status(game), intro: intro ? intro.scene : null, operator, opName: operatorName || 'the operator', captain: room?.captain() ?? null,
+        return { contraption: 1, ...C.status(game), intro: intro ? intro.scene : null, tvHost: room?.mode === 'tv', operator, opName: operatorName || 'the controller', captain: room?.captain() ?? null,
             crew: rows.map(r => ({ id: r.id, name: r.name, online: r.online })),
-            awards: game.phase === 'home' ? C.awards(game, operatorName || 'The operator') : null };
+            awards: game.phase === 'home' ? C.awards(game, operatorName || 'The controller') : null };
     }
     function publish() {
         if (solo) {
@@ -151,6 +171,10 @@
         const crew = crewRows();
         C.settleVotes(game, crew.map(r => r.id));
         const v = { ...hostView(), votes: game.votes }, hands = game.phase === 'lobby' ? [] : C.manual(game, crew.length);
+        // who holds pages about what, so the big screen can say who to ask
+        v.holders = {};
+        hands.forEach((hand, i) => hand.forEach(c => { if (crew[i] && c.kind !== 'scrap') (v.holders[c.kind] ||= new Set()).add(crew[i].name); }));
+        for (const k in v.holders) v.holders[k] = [...v.holders[k]];
         const frameFor = id => {
             if (id === operator) return { machine: C.machine(game) };
             const i = crew.findIndex(r => r.id === id);
@@ -177,6 +201,7 @@
             const before = game.seq + '|' + game.phase + '|' + Math.ceil(game.time);
             C.step(game, dt);
             if (DEMO) bot(dt);
+            if (SIM) simBot(dt);
             if (before !== game.seq + '|' + game.phase + '|' + Math.ceil(game.time)) publish();
             else if (!solo && now - lastPublish > 1500) { room.prune(); publish(); }
         }
@@ -188,6 +213,28 @@
         if (!move || botT < 1.3) return;
         botT = 0;
         cabin?.press((Math.random() < .08 && C.wrongMove(game)) || move);     // even robots blunder
+    }
+
+    // The big screen's and a clue giver's views playing themselves: the real page with a pretend room
+    // round it, so what they show is what a game shows.
+    function simulate() {
+        const rows = ['Sam', 'Ann', 'Ben', 'Cat'].map(name => ({ id: name.toLowerCase(), name, online: true }));
+        room = { mode: SIM === 'tv' ? 'tv' : 'host', code: 'DEMO', selfId: 'ann', roster: () => rows, captain: () => 'ann',
+            publish() {}, toViewers() {}, prune() {}, send() {}, qr(el) { el.hidden = true; } };
+        game = C.newGame(Number(params.get('seed')) || Math.random() * 1e9);
+        operator = 'sam'; operatorName = 'Sam';
+        document.body.classList.add('sim');
+        $('demo-tag').querySelector('span').textContent = SIM === 'tv' ? 'TV sim' : 'Player sim';
+        $('demo-tag').hidden = false;
+        publish();
+    }
+    function simBot(dt) {
+        botT += dt;
+        if (game.phase === 'lobby' || game.phase === 'home') { if (botT > 7) { botT = 0; C.start(game); publish(); } return; }
+        const move = C.nextMove(game);
+        if (!move || botT < 3) return;                              // slow enough to read along
+        botT = 0;
+        if (C.act(game, (Math.random() < .08 && C.wrongMove(game)) || move)) publish();
     }
 
     // ── pressing things ─────────────────────────────────────────────────────
@@ -223,14 +270,14 @@
         if (s.phase === 'lobby') return solo ? ['STRANDED!', 'Pull the red knob to head home'] : ['ROOM ' + room.code, `Crew aboard: ${s.crew.filter(c => c.online && c.id !== s.operator).length}`, 'Pull the red knob to head home'];
         if (s.phase === 'jump') return [`JUMP ${s.jump + 1} of ${s.jumps} · ${clock(s.time)}`, 'Strikes ' + ('✖'.repeat(s.strikes) || 'none')];
         if (s.phase === 'dino') return ['DINOSAURS!', 'Hold on tight…'];
-        return ['HOME, IN TIME FOR TEA!', 'You made it!', 'Pull again for a new adventure', '(it starts with the dinosaurs)'];
+        return ['HOME, IN TIME FOR TEA!', 'You made it!', 'Pull again for a new adventure', '(from somewhere new)'];
     }
     function drawCabin() {
         if (!cabin || !view || !amOperator() || !frame?.machine) return;
         const open = frame.machine.find(f => !f.fixed)?.kind;
         const waiting = view.phase === 'lobby' || view.phase === 'home' || view.intro != null;
         cabin.update({ key: view.phase + view.jump + (view.intro ?? '') + frame.machine.map(f => f.kind + f.id).join(),
-            phase: view.phase, jump: view.jump, route: view.route, time: view.time, faults: frame.machine, sign: signLines(), canDepart: waiting, canSkip: solo && !DEMO && view.phase === 'jump',
+            phase: view.phase, jump: view.jump, from: view.from, route: view.route, time: view.time, faults: frame.machine, sign: signLines(), canDepart: waiting, canSkip: solo && !DEMO && view.phase === 'jump',
             notes: solo && !DEMO ? (frame.sheets || []).filter(c => c.kind === open) : null });
     }
     // a little map for a card: lit stars with one ringed, or the safe stones across the marsh
@@ -268,31 +315,38 @@
         introView = briefing;
         document.body.dataset.screen = solo && !DEMO && !inside ? 'cabin' : screen;
         $('menu').hidden = true;
-        $('lobby').hidden = screen !== 'lobby' && !(big && waiting);
+        $('lobby').hidden = screen !== 'lobby' || big;
+        $('tv-lobby').hidden = !(big && waiting);
+        if (big && waiting) showTVLobby(s);
         $('cabin-wrap').hidden = screen !== 'cabin';
         $('crew').hidden = screen !== 'crew';
         $('tv').hidden = !big;
 
         const crew = s.crew.filter(c => c.id !== s.operator && c.online);
         if (!$('lobby').hidden) {
-            $('replay-btn').hidden = !(room.mode === 'tv' && briefing == null);
             $('room-code').textContent = room.code;
-            if (room.mode === 'host' || room.mode === 'tv') room.qr($('qr')); else $('qr').hidden = true;
-            const rows = s.crew.map(c => `<li class="${c.online ? '' : 'away'}">${c.id === s.operator ? '🕹️' : '📖'} ${esc(c.name)} <small>${c.id === s.operator ? 'operator' : 'crew'}${c.id === myId() ? ' · you' : ''}</small></li>`).join('');
-            setHTML($('roster'), rows);
-            const ready = s.operator != null && s.crew.some(c => c.id === s.operator && c.online) && crew.length > 0;
-            const mayStart = !big && (op || s.captain === myId());
-            $('lobby-status').textContent = s.operator == null ? 'Who is wearing the headset? That player taps “I’ll work the machine”.'
-                : !crew.length ? 'Waiting for at least one crew member with a phone.' : mayStart ? 'All aboard.' : `${s.opName} is in the machine. Waiting to depart…`;
-            $('claim-btn').hidden = big || op || !(waiting || s.phase === 'home');
+            if (room.mode === 'host') room.qr($('qr')); else $('qr').hidden = true;
+            setHTML($('roster'), s.crew.map(c => `<li class="${c.online ? '' : 'away'}">${c.id === s.operator ? '🕹️' : '📖'} ${esc(c.name)} <small>${c.id === s.operator ? 'controller' : 'clue giver'}${c.id === myId() ? ' · you' : ''}</small></li>`).join(''));
+            const taken = s.operator != null && s.crew.some(c => c.id === s.operator && c.online);
+            const ready = taken && crew.length > 0;
+            const mayStart = op || s.captain === myId();
+            $('job').textContent = op ? 'You are the CONTROLLER. Step inside, and say out loud what you see. Keep your screen to yourself.'
+                : !taken ? 'On a headset or laptop? Tap “I’ll be the controller”. On a phone, just wait: your pages of the manual will appear here.'
+                : 'You are a CLUE GIVER. Your pages of the manual appear here when the machine sets off. You can’t see the machine, so ask.';
+            $('lobby-status').textContent = !taken ? 'Still needed: a controller, in a headset or on a laptop.'
+                : !crew.length ? 'Still needed: at least one clue giver with a phone.'
+                : s.phase === 'home' ? 'Ready for another adventure?' : mayStart ? 'All aboard. Start when everyone is in.' : `${s.opName} is the controller. Waiting to depart…`;
+            if (briefing != null) $('lobby-status').textContent = '📺 ' + ContraptionIntro.scenes(s.blots)[briefing].line;
+            $('claim-btn').hidden = taken || !(waiting || s.phase === 'home');
+            $('unclaim-btn').hidden = !(op && room.mode !== 'host' && (waiting || s.phase === 'home'));
             $('enter-btns').hidden = !op; $('enter-vr').hidden = !vrOK;
             $('start-btn').hidden = briefing != null || !(mayStart && ready && (waiting || s.phase === 'home'));
-            if (briefing != null) $('lobby-status').textContent = '📺 ' + ContraptionIntro.scenes(s.blots)[briefing].line;
-            // whoever may start the voyage (or the screen hosting it) may set this; everybody sees it
-            const maySet = mayStart || room.mode === 'tv';
+            $('replay-btn').hidden = !(s.tvHost && mayStart && briefing == null && waiting);
+            // whoever may start the voyage may set this; everybody sees it
             $('blots-btn').textContent = '✂️ Torn-out words: ' + (s.blots ? 'ON' : 'OFF');
-            $('blots-btn').disabled = !maySet;
+            $('blots-btn').disabled = !mayStart;
             $('blots-btn').setAttribute('aria-pressed', String(!!s.blots));
+            setHTML($('share'), typeof shareRoomHTML === 'function' ? shareRoomHTML(room.code) : '');
         }
         if (screen === 'crew') {
             $('crew-top').innerHTML = `<b>${s.phase === 'jump' ? `Jump ${s.jump + 1}/${s.jumps}` : 'The Contraption'}</b><time class="${s.time < 30 ? 'hot' : ''}">${s.phase === 'jump' ? clock(s.time) : ''}</time><span class="strikes">${strikes(s.strikes)}</span>`;
@@ -307,10 +361,12 @@
             const none = shownKind && !all.some(c => c.kind === shownKind) ? `<p class="tip">You hold no pages for ${esc(C.NAMES[shownKind].replace('The ', 'the '))}. Ask the others.</p>` : '';
             const hints = clueList(frame?.clues);
             const banner = s.phase === 'dino' ? `<h2 class="big">🦖 DINOSAURS!</h2><p>Same jump again in a moment. New faults, new pages.</p>`
-                : s.phase === 'home' ? awardsHTML(s.awards || []) + (s.captain === myId() ? '<button class="btn" data-go>New adventure (back to the dinosaurs!)</button>' : '') + '<button class="btn ghost" data-claim>I’ll work the machine</button>'
+                : s.phase === 'home' ? awardsHTML(s.awards || []) + (s.captain === myId() ? '<button class="btn" data-go>New adventure (somewhere new!)</button>' : '') + (s.crew.some(c => c.id === s.operator && c.online) ? '' : '<button class="btn ghost" data-claim>I’ll be the controller</button>')
                 : '';
-            const stolen = s.phase === 'jump' && !s.crew.some(c => c.id === s.operator && c.online) ? '<button class="btn" data-claim>The operator has gone. Take over!</button>' : '';
-            const html = banner || stolen + hints + `<p class="tip">You can’t see the machine. Ask ${esc(s.opName)} what they see.</p>` + none + sheets.map(cardHTML).join('') + voteButtons(s);
+            const stolen = s.phase === 'jump' && !s.crew.some(c => c.id === s.operator && c.online) ? '<button class="btn" data-claim>The controller has gone. Take over!</button>' : '';
+            const peeks = s.phase !== 'jump' ? '' : `<div class="peeks">${s.faults.filter(f => !f.fixed && (!shownKind || f.kind === shownKind)).map(f =>
+                `<article><h3>${esc(C.NAMES[f.kind])}</h3><figure>${peekHTML(f.peek)}</figure><p>❓ ${esc(ASK[f.kind] || 'What do you see?')}</p></article>`).join('')}</div>`;
+            const html = banner || stolen + hints + `<p class="tip">You can’t see the machine. Ask ${esc(s.opName)} what they see.</p>` + peeks + none + sheets.map(cardHTML).join('') + voteButtons(s);
             if (html !== lastKey) { lastKey = html; setHTML($('pages'), html); }
         }
         if (screen === 'cabin') {
@@ -331,14 +387,80 @@
         if (big) {
             $('tv-clock').textContent = s.phase === 'jump' ? clock(s.time) : '';
             $('tv-clock').classList.toggle('hot', s.time < 30);
-            $('tv-jump').textContent = s.phase === 'lobby' ? '' : `Jump ${s.jump + 1} of ${s.jumps} · bound for ${s.era}`;
+            $('tv-jump').textContent = s.phase === 'lobby' ? '' : `Jump ${s.jump + 1} of ${s.jumps}`;
+            $('tv-clock-label').hidden = s.phase !== 'jump';
+            $('tv-strike-note').textContent = s.phase !== 'jump' ? '' : `${C.STRIKES - s.strikes} wrong press${C.STRIKES - s.strikes === 1 ? '' : 'es'} from dinosaurs`;
             setHTML($('tv-strikes'), s.phase === 'jump' ? strikes(s.strikes) : '');
-            setHTML($('tv-lamps'), s.phase === 'jump' ? s.faults.map(f => `<span class="${f.fixed ? 'done' : ''}">${f.fixed ? '✅' : '⚠️'} ${C.NAMES[f.kind]}${!f.fixed && tally(s, f.kind)[0] ? ` · 🙋 ${tally(s, f.kind).join('/')} to skip` : ''}</span>`).join('') : '');
+            showTVHelp(s);
             // the big screen is the host (read the game) or a spectator (told by the host)
             setHTML($('tv-clues'), s.phase === 'jump' ? clueList(game && isHost() ? C.clues(game) : tvClues) : '');
             $('tv-log').hidden = s.phase !== 'home';
             if (s.phase === 'home') setHTML($('tv-log'), awardsHTML(s.awards || []));
         }
+    }
+
+    const peekHTML = p => p ? `<div class="peek" style="--cols:${p.cols || p.cells.length}">${p.cells.map((c, i) => `<i class="${p.lit?.includes(i) ? 'lit' : ''}">${esc(c)}</i>`).join('')}</div><small>${esc(p.line)}</small>` : '';
+    function showTVLobby(s) {
+        const online = s.crew.filter(c => c.online), taken = online.some(c => c.id === s.operator), readers = online.filter(c => c.id !== s.operator).length;
+        const captain = online.find(c => c.id === s.captain)?.name;
+        const hint = !online.length ? '👑 The first to join is the captain and starts the game'
+            : !taken ? '🕹️ Still needed: a controller, in a headset or on a laptop'
+            : !readers ? '📖 Still needed: at least one clue giver with a phone'
+            : `👑 All aboard. ${captain || 'The captain'}, start from your phone (or the controller pulls the red knob)`;
+        const address = location.host + location.pathname.replace(/\.html$/, '.html');
+        const html = tvLobby({ title: 'THE CONTRAPTION', roomCode: room.code, accent: '#ffd36b', hint, settings: `Torn-out words: ${s.blots ? 'ON' : 'OFF'}`,
+            players: online.map(c => ({ name: `${c.name}${c.id === s.operator ? ' · controller' : ''}`, avatar: c.id === s.operator ? '🕹️' : '📖', captain: c.id === s.captain })) })
+            + `<div class="roles">
+                <div><b>🕹️ 1 controller</b>A headset or a laptop. Go to ${esc(address)}, enter the code, join, then tap “I’ll be the controller”. You see the machine but have no manual.</div>
+                <div><b>📖 Everyone else: clue givers</b>Scan the code with your phone. You get pages of the manual but can’t see the machine.</div>
+                <div><b>🗣️ Talk!</b>Controller says what they see. Clue givers find the page and say what to press. Three jumps gets you home.</div>
+            </div>`;
+        if (html !== lobbyHTML) { lobbyHTML = html; $('tv-lobby').innerHTML = html; }
+    }
+    // what a clue giver needs to ask about each fault: never anything the machine shows
+    const ASK = {
+        pipes: 'What colour and pattern is each pipe, left to right? Which one hisses?',
+        levers: 'What colour is the lamp? And each lever knob, left to right?',
+        glyphs: 'Describe the four symbols on the buttons.',
+        cuckoo: 'What colour is the roof? Press the bird: how many calls?',
+        stars: 'Which squares have a star? Say row and column.',
+        ballast: 'What number is on the gauge? What colour is each crate?',
+        signal: 'Watch the lamp: four flashes. Which are long, which short?',
+        copycat: 'What shape is the badge? Which colours flash, in order?',
+        tickets: 'SPELL the word on the ticket, letter by letter.',
+        compass: 'What colour is the flag? Which way is the needle, and the dot?',
+        marsh: 'What colour is the lantern? Where are the hat and the flag?',
+        tea: 'No need to look: read every tea note aloud and agree the order.',
+        stowaway: 'Describe each face: hat, scarf, glasses, moustache.',
+        cogworks: 'What colour is each cog’s hub? Which way does each arrow point?',
+        tray: 'What colour is the lamp? Read out the letters row by row.'
+    };
+    const TIPS = [
+        'Say what you see → find the page with that name → say what to press.',
+        'Read the whole page aloud before anybody presses anything.',
+        'Clue givers: tap a fault’s name on your phone to see just its pages.',
+        'One fault at a time: agree which one you are all working on.',
+        'Truly stuck? Every clue giver can vote on their phone to skip a fault.'
+    ];
+    function showTVHelp(s) {
+        const stops = [s.from, ...s.route], waiting = s.phase === 'lobby';
+        setHTML($('tv-journey'), waiting ? '' : stops.map((k, i) => {
+            const place = k === 'home' ? '🏠 Home' : C.STOPS[k]?.where || '';
+            return `<li class="${i <= s.jump || s.phase === 'home' ? 'done' : i === s.jump + 1 ? 'next' : ''}">${i ? '➜ ' : '📍 '}${esc(place)}</li>`;
+        }).join(''));
+        $('tv-help').hidden = !(s.phase === 'jump' || s.phase === 'dino');
+        if ($('tv-help').hidden) return;
+        if (s.phase === 'dino') { setHTML($('tv-help'), '<p class="now">🦖 DINOSAURS! The same jump starts again in a moment, with new faults and new pages.</p>'); return; }
+        const tips = s.blots ? [...TIPS, 'A blotted word ▓▓▓ is on somebody else’s torn scrap. Ask around!'] : TIPS;
+        const now = s.time < 30 ? '⏳ Nearly out of steam! Short, clear orders.'
+            : s.strikes === C.STRIKES - 1 ? '⚠️ One more wrong press means dinosaurs. Check before you press.'
+            : tips[Math.floor(s.time / 10) % tips.length];
+        const cards = s.faults.map(f => {
+            const [votes, need] = tally(s, f.kind), who = s.holders?.[f.kind] || [];
+            return `<article class="${f.fixed ? 'done' : ''}"><h3>${f.fixed ? '✅' : '⚠️'} ${esc(C.NAMES[f.kind])}</h3>` + (f.fixed ? '<p>Mended!</p>'
+                : `<div class="row"><figure>${peekHTML(f.peek)}</figure><div><p>❓ Ask ${esc(s.opName)}: ${esc(ASK[f.kind] || 'What do you see?')}</p><p class="who">📖 Pages: ${esc(who.join(', ') || 'nobody yet')}${votes ? ` · 🙋 ${votes}/${need} to skip` : ''}</p></div></div>`) + '</article>';
+        }).join('');
+        setHTML($('tv-help'), `<p class="now">${esc(now)}</p><div class="faults">${cards}</div>`);
     }
 
     function drawTV(now) {
@@ -369,14 +491,49 @@
     }
     function leave() { if (typeof forgetRoom === 'function') forgetRoom(); location.href = location.pathname; }
 
-    $('tv-btn').addEventListener('click', () => { unlock(); window.speechSynthesis?.speak(new SpeechSynthesisUtterance(' ')); makeRoom().host(); });
+    // The same home screen as the other games. Somebody who scanned the QR code (?room=) is offered
+    // joining and nothing else.
+    const invited = !!params.get('room');
+    let homeName = savedName(), tvCode = '';
+    function renderHome() {
+        const card = (title, body) => `<div class="card"><div class="slbl">${title}</div>${body}</div>`;
+        const code = (id, value) => `<input id="${id}" maxlength="4" placeholder="4-letter code" autocomplete="off" autocapitalize="characters" value="${esc(value)}">`;
+        const you = card('Who are you?', `<input id="name" data-save-name maxlength="16" placeholder="Your name" autocomplete="off" value="${esc(homeName)}">`);
+        const join = card('Join a game', code('join-code', homeCode) +
+            `<button class="btn" id="join-btn">📖 Join the game</button><p class="hint">Everyone joins here. On a headset or laptop you can then offer to be the controller.</p>`);
+        const cards = invited ? { you, join } : {
+            you, join,
+            tv: card('TV / Big screen', `<button class="btn" id="tv-btn">📺 Host the game on this TV</button><p class="hint">Shows a big QR code to join. The first player’s phone gets the start button.</p>
+                <p class="hint">…or show an existing game on this screen</p>${code('tv-code', tvCode)}<button class="btn ghost" id="watch-btn">📺 Open big screen</button>`),
+            host: card('No TV handy?', `<button class="btn ghost" id="host-btn">🕹️ Host &amp; be the controller here</button><p class="hint">This headset or laptop hosts the game and shows the code for the phones.</p>`),
+            solo: card('On your own', `<button class="btn ghost" id="solo-btn">Practise (manual included)</button><button class="btn ghost" id="solo-vr"${vrOK ? '' : ' hidden'}>🥽 Practise in VR</button><p class="hint">👁 Or watch it play itself:</p><a class="btn ghost" href="?mode=tvsimulation">TV sim</a><a class="btn ghost" href="?mode=playersimulation">Player sim</a><a class="btn ghost" href="?mode=controllersimulation">Controller sim</a>`)
+        };
+        const roles = invited ? '' : roleSwitchHTML({ roles: ['tv', 'phone', 'player', 'solo'] });
+        setHTML($('home'), roles + homeCardsHTML(cards, { silent: invited }));
+    }
+    const named = () => { if (homeName.trim()) { notice(''); saveName(homeName.trim().slice(0, 16)); return true; } notice('Type your name first.'); $('name').focus(); return false; };
+    const HOME = {
+        'tv-btn': () => { unlock(); window.speechSynthesis?.speak(new SpeechSynthesisUtterance(' ')); makeRoom().host(); },
+        'watch-btn': () => { unlock(); makeRoom().join(tvCode, 'TV', 'viewer'); },
+        'host-btn': () => { unlock(); if (named()) makeRoom().hostAndPlay(myName()); },
+        'join-btn': () => { unlock(); if (named()) makeRoom().join(homeCode, myName()); },
+        'solo-btn': () => practise(false), 'solo-vr': () => practise(true)
+    };
+    $('home').addEventListener('click', e => { const b = e.target.closest('button[id]'); if (b) HOME[b.id]?.(); });
+    $('home').addEventListener('input', e => {
+        const el = e.target;
+        if (el.id === 'name') homeName = el.value;
+        else if (el.id === 'join-code' || el.id === 'tv-code') {
+            el.value = el.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+            if (el.id === 'join-code') homeCode = el.value; else tvCode = el.value;
+        }
+    });
+    addEventListener('dsh-role', renderHome);
+    renderHome();
+
     $('brief-skip').addEventListener('click', () => { if (isHost()) skipIntro(); else room.send({ type: 'skipintro' }); });
-    $('replay-btn').addEventListener('click', () => { wantBrief = true; if (crewRows().length) go(); else { intro = ContraptionIntro.director(speak, game.blots); publish(); wantBrief = false; } });
-    $('host-btn').addEventListener('click', () => { unlock(); makeRoom().hostAndPlay(myName()); });
-    $('join-btn').addEventListener('click', () => { unlock(); makeRoom().join($('join-code').value, myName()); });
-    $('join-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
-    $('solo-btn').addEventListener('click', () => practise(false));
-    $('solo-vr').addEventListener('click', () => practise(true));
+    $('replay-btn').addEventListener('click', () => { if (isHost()) briefAgain(); else room.send({ type: 'howto' }); });
+    $('unclaim-btn').addEventListener('click', () => { if (isHost()) unclaim(); else room.send({ type: 'unclaim' }); });
     $('enter-screen').addEventListener('click', () => enter(false));
     $('enter-vr').addEventListener('click', () => enter(true));
     $('start-btn').addEventListener('click', () => { if (isHost()) go(); else room.send({ type: 'go' }); });
@@ -401,13 +558,13 @@
 
     (async () => {
         try { vrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')); } catch (_) {}
-        $('solo-vr').hidden = !vrOK;
+        renderHome();
         if (view) show();
     })();
 
-    if (params.get('room')) { $('join-code').value = params.get('room').toUpperCase().slice(0, 4); $('menu').classList.add('invited'); }
     if (params.get('tv')) setTimeout(() => makeRoom().join(params.get('tv'), 'TV', 'viewer'), 0);
-    else if (DEMO) { practise(false); $('demo-tag').hidden = false; }
+    else if (SIM) simulate();
+    else if (DEMO) { practise(false); $('demo-tag').querySelector('span').textContent = 'Controller sim'; $('demo-tag').hidden = false; }
     else if (!params.get('room')) {
         try { if (savedRoom()) makeRoom().resume(); } catch (_) {}
     }

@@ -716,15 +716,19 @@ and the source pack is gitignored, not in the repo. See `plumptrekplan.md`.
 
 `contraptionplan.md` has the design. There are fifteen kinds of fault; eleven are self-contained in
 `contraption-puzzles.js` (`make`/`press`/`see`/`cards`/`solve`/`wrong`/`layout`/paint), and `see` must never
-return anything that gives the answer away. **The big screen must never show the machine** (the crew can see it):
-`C.status()` is public, `C.machine()` goes only to the operator, `C.manual()` only to crew; a unit test
+return anything that gives the answer away. **The big screen must never show the machine** (the crew can see it) beyond `PEEK` in
+`contraption-play.js`: moving parts and progress, never a colour, symbol, word or code (unit-tested).
+`C.status()` is public (and carries those peeks), `C.machine()` goes only to the operator, `C.manual()` only to crew; a unit test
 checks it. **Interaction must stay forgiving** (the player asked): invisible touch areas far bigger than
 the picture, snap aiming with hysteresis, any button, a cooldown; `tests/contraption-xr.e2e.spec.js` aims
 off-centre on purpose. New controls need their own touch area that does not overlap a neighbour. Scenery
 (TV background, and the 360° view through the cabin windows) is shader code in `contraption-sky.js`;
 `contraption-eras.js` picks the scene and writes the dashboard; the twenty-two destinations are `STOPS` in `contraption-play.js`.
 The cabin's own decoration follows the view outside (`contraption-interior.js`, one theme per scene). A hosting TV
-plays a briefing first (`contraption-intro.js`; `?brief=0` turns it off, as tests do). Neil's taste, learned the
+plays a briefing first (`contraption-intro.js`; `?brief=0` turns it off, as tests do). Setup matches the other games (shared
+role cards; a `?room=` visitor is offered only Join; the TV uses `tvLobby`). The controller's seat is claimed in
+the lobby and, once taken, offered to nobody else. `?mode=tvsimulation|playersimulation|controllersimulation`
+(`demo` = controller). Neil's taste, learned the
 hard way: no people or animals in the view outside (silly whether they moved or not), no porthole, no pillars.
 Each place is compiled as its own program (`ContraptionSky.fragment(scene)`; one program for all of them took seconds
 to build), got ready ahead of time in journey order (`ContraptionEras.ahead`). A browser with no graphics chip gets

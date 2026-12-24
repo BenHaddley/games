@@ -4,10 +4,10 @@ const ContraptionEras = (() => {
     const STOPS = (typeof Contraption !== 'undefined' ? Contraption : require('./contraption-play.js')).STOPS;
     const TODAY = new Date().getFullYear(), ROUTE = ['pharaohs', 'sail', 'home'];
     const PLACES = { ...STOPS, home: { year: TODAY, where: 'Home, in time for tea' }, dino: { year: -66e6, where: 'Dinosaur country' } };
-    // where this jump is headed, and where it set out from (stranded among the dinosaurs, at first)
+    // where this jump is headed, and where it set out from (wherever we were stranded, at first)
     function leg(state) {
         const route = state?.route || ROUTE, jump = state?.jump || 0;
-        return { to: route[jump] || 'home', from: jump ? route[jump - 1] : 'dino' };
+        return { to: route[jump] || 'home', from: jump ? route[jump - 1] : state?.from || 'dino' };
     }
     const progressOf = state => { const f = state?.faults || []; return f.length ? f.filter(x => x.fixed).length / f.length : 0; };
 
@@ -15,7 +15,7 @@ const ContraptionEras = (() => {
     function sceneFor(state) {
         const p = state?.phase, { to, from } = leg(state);
         if (p === 'jump') return progressOf(state) ? { name: 'vortex', to } : { name: from };
-        return { name: p === 'home' ? 'home' : 'dino' };   // the lobby, and a crash, are both among the dinosaurs
+        return { name: p === 'home' ? 'home' : p === 'dino' ? 'dino' : from };   // in the lobby, where we're stranded
     }
     // All round. Broken, it has not budged from where it set out. Each fault put right carries it
     // further: first into the time tunnel, then out among the planets, then there.
@@ -28,8 +28,9 @@ const ContraptionEras = (() => {
 
     // every view this journey can show, starting with the present one: the order to get them ready in
     function ahead(state) {
-        const all = [{ name: 'dino' }];
+        const all = [{ name: state?.from || 'dino' }];
         for (const to of state?.route || ROUTE) all.push({ name: 'vortex', to }, { name: 'space' }, { name: to });
+        all.push({ name: 'dino' });                                 // where a failed jump goes
         const now = skyFor(state), i = Math.max(0, all.findIndex(s => s.name === now.name && s.to === now.to));
         return [...all.slice(i), ...all.slice(0, i)];
     }

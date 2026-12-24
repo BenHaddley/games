@@ -3,11 +3,11 @@
 // draws the current scene from nothing but its number. Nothing in the game runs while it plays.
 const ContraptionIntro = (() => {
     const scenes = blots => [
-        { art: 'hello', line: "Good evening! I'm Professor Ticktock. My time machine has stranded us among the dinosaurs. Three jumps and we're home." },
+        { art: 'hello', line: "Good evening! I'm Professor Ticktock. My time machine has broken down and stranded us, far from home. Three jumps and we're home." },
         { art: 'operator', line: 'One of you is shut inside the machine. You can see all the controls. You have no idea what they do.' },
         { art: 'crew', line: 'Everyone else has pages of the manual, on their phones. You can read them. You cannot see the machine.' },
         { art: 'talk', line: 'So talk! Say what you can see. Find the page that matches. Then say what to press.' },
-        { art: 'clock', line: 'Mend every fault before the clock runs out. Three wrong presses, and it is dinosaurs again.' },
+        { art: 'clock', line: 'Mend every fault before the clock runs out. Three wrong presses, and it is off to the dinosaurs.' },
         { art: 'help', line: (blots ? 'A blotted word is on somebody else’s scrap of paper. ' : '') + 'Watch this screen for hints. If you are truly stuck, the whole crew can vote to skip.' },
         { art: 'count', line: 'Hold on tight!' }
     ];
@@ -91,11 +91,11 @@ const ContraptionIntro = (() => {
     const ART = {
         hello(g, t) {
             words(g, 'THE CONTRAPTION', 320, 70, 56, '#ffd36b');
-            ['DINOSAURS', '?', '?', 'HOME'].forEach((label, i) => {
+            ['HERE', '?', '?', 'HOME'].forEach((label, i) => {
                 const x = 80 + i * 160;
                 if (i) { g.fillStyle = '#fff1dc'; for (let k = 0; k < 4; k++) g.fillRect(x - 122 + k * 24, 208, 12, 6); }
-                disc(g, x, 210, 36, i === 0 ? '#4f8a3c' : i === 3 ? '#e5884d' : '#5a4a6a');
-                words(g, i === 0 ? '🦖' : i === 3 ? '🏠' : '?', x, 212, 36);
+                disc(g, x, 210, 36, i === 0 ? '#3b8cf0' : i === 3 ? '#e5884d' : '#5a4a6a');
+                words(g, i === 0 ? '📍' : i === 3 ? '🏠' : '?', x, 212, 36);
                 words(g, label === '?' ? 'somewhere' : label, x, 272, 22);
             });
         },

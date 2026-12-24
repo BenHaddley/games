@@ -4,8 +4,8 @@ const Contraption = (() => {
     const COLORS = ['red', 'blue', 'green', 'yellow'];
     const HEX = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230', purple: '#9d6ae0' };
     const PATTERNS = ['plain', 'striped', 'spotted'];
-    // You are stranded with the dinosaurs. Each jump comes further forward in time and the third is home.
-    // The two stops on the way are drawn from twenty-two, so no two voyages need be alike.
+    // You are stranded somewhere in time. Three jumps get you home; fail one and the dinosaurs get you.
+    // Where you start and the two stops on the way are drawn from twenty-two, so no two voyages need be alike.
     const JUMPS = [{ faults: 2, time: 180 }, { faults: 3, time: 210 }, { faults: 4, time: 240 }];
     const STOPS = {
         ice: { year: -20000, where: 'Ice Age Siberia', era: 'the Ice Age' },
@@ -135,7 +135,9 @@ const Contraption = (() => {
     const MAKE = { pipes: makePipes, levers: makeLevers, glyphs: makeGlyphs, cuckoo: makeCuckoo };
 
     // ── the game ─────────────────────────────────────────────────────────────
-    function newGame(seed) { return { seed: seed >>> 0, blots: true, bag: [], shuffles: 0, attempt: 0, voyage: 0, route: ['pharaohs', 'sail', 'home'], wanted: [], phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0, votes: {}, skips: 0 }; }
+    // the places in a shuffled order, for choosing where a voyage starts
+    function anywhere(seed, voyage) { return mix(rng(seed + 1301 * voyage + 613), Object.keys(STOPS)); }
+    function newGame(seed) { return { seed: seed >>> 0, blots: true, bag: [], shuffles: 0, attempt: 0, voyage: 0, from: anywhere(seed >>> 0, 0)[0], route: ['pharaohs', 'sail', 'home'], wanted: [], phase: 'lobby', jump: 0, faults: [], strikes: 0, time: 0, wait: 0, mistakes: 0, seq: 0, events: [], log: [], clock: 0, since: 0, votes: {}, skips: 0 }; }
     function emit(g, type, extra) { g.events.push({ seq: ++g.seq, type, ...extra }); if (g.events.length > 12) g.events.shift(); }
     function deal(g) {
         g.attempt++;
@@ -157,7 +159,10 @@ const Contraption = (() => {
     function start(g) {
         if (g.phase !== 'lobby' && g.phase !== 'home') return false;
         g.jump = 0; g.mistakes = 0; g.log = []; g.clock = 0; g.skips = 0;
-        const keys = Object.keys(STOPS), picked = [...new Set([...g.wanted.filter(k => STOPS[k]), ...mix(rng(g.seed + 977 * ++g.voyage), keys)])].slice(0, JUMPS.length - 1);
+        const keys = Object.keys(STOPS), asked = g.wanted.filter(k => STOPS[k]);
+        // the lobby already shows where we are; a new adventure (or a start we've asked to visit) moves us
+        if (g.phase === 'home' || asked.includes(g.from)) g.from = anywhere(g.seed, g.voyage + 1).find(k => k !== g.from && !asked.includes(k));
+        const picked = [...new Set([...asked, ...mix(rng(g.seed + 977 * ++g.voyage), keys)])].filter(k => k !== g.from).slice(0, JUMPS.length - 1);
         g.route = [...picked, 'home'];                          // any order: a broken machine jumps about
         deal(g); return true;
     }
@@ -279,10 +284,32 @@ const Contraption = (() => {
         return level ? g.faults.filter(f => !f.fixed).map(f => ({ kind: f.kind, level, text: clueFor(f, level) })) : [];
     }
 
+    // What the big screen and the crew may see of a fault: how its moving parts stand and how far the
+    // controller has got. Never a colour, symbol, word or code: those have to be said out loud.
+    const WAYS8 = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    const blanks = (n, mark = '?') => Array(n).fill(mark);
+    const PEEK = {
+        pipes: f => ({ cells: blanks(f.pipes.length), line: 'colours and the hiss: ask' }),
+        levers: f => ({ cells: f.up.map(v => v ? '▲' : '▼'), lit: f.up.flatMap((v, i) => v ? [i] : []), line: 'lamp and knob colours: ask' }),
+        glyphs: f => ({ cells: blanks(4), lit: [...f.done], line: `${f.done.length} of 4 pressed` }),
+        cuckoo: f => ({ cells: [String(f.dial)], line: `the dial is at ${f.dial}` }),
+        stars: () => ({ cols: 3, cells: blanks(9), line: 'four stars are lit: where?' }),
+        ballast: f => ({ cells: f.on.map(v => v ? '■' : '□'), lit: f.on.flatMap((v, i) => v ? [i] : []), line: `${f.on.filter(Boolean).length} of 4 crates loaded` }),
+        signal: () => ({ cells: blanks(4), line: 'four flashes, then a gap' }),
+        copycat: f => ({ cells: blanks(3, '●'), lit: Array.from({ length: f.done }, (_, i) => i), line: `${f.done} of 3 pressed` }),
+        tickets: f => ({ cells: blanks([...f.word].length, '_'), line: `${[...f.word].length} characters on the ticket` }),
+        compass: f => ({ cells: [WAYS8[f.at]], line: `needle ${WAYS8[f.at]} · it started ${WAYS8[f.start]}` }),
+        marsh: f => ({ cols: 4, cells: Array.from({ length: 16 }, (_, c) => c === f.at ? '🎩' : c === f.goal ? '🚩' : c === f.bog ? '✖' : '·'), line: 'which stones are safe? Check the lantern' }),
+        tea: f => ({ cells: [0, 1, 2, 3].map(i => i < f.done.length ? '✔' : '·'), line: `${f.done.length} of 4 in the pot` }),
+        stowaway: () => ({ cols: 3, cells: blanks(6, '👤'), line: 'six faces, one stowaway' }),
+        cogworks: f => ({ cells: f.at.map(v => WAYS8[v * 2]), line: 'hub colours: ask' }),
+        tray: f => ({ cols: 4, cells: Array.from({ length: 16 }, (_, c) => f.chain.includes(c) ? String(f.chain.indexOf(c) + 1) : '·'), lit: [...f.chain], line: `${f.chain.length} letter${f.chain.length === 1 ? '' : 's'} traced` })
+    };
+
     // what anyone may know
     function status(g) {
-        return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, route: [...g.route], era: STOPS[g.route[g.jump]]?.era || 'home, in time for tea', time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
-            faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed })), events: g.events, blots: g.blots };
+        return { phase: g.phase, jump: g.jump, jumps: JUMPS.length, from: g.from, route: [...g.route], era: STOPS[g.route[g.jump]]?.era || 'home, in time for tea', time: Math.ceil(g.time), strikes: g.strikes, mistakes: g.mistakes,
+            faults: g.faults.map(f => ({ kind: f.kind, fixed: f.fixed, ...(f.fixed ? {} : { peek: PEEK[f.kind](f) }) })), events: g.events, blots: g.blots };
     }
     // what the operator can see: the machine, never the manual or the answers
     function machine(g) {

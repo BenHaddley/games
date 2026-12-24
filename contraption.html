@@ -12,16 +12,24 @@
         h1 { margin: 0; font: 900 clamp(2.4rem, 9vw, 4.8rem)/1 Impact, 'Arial Black', sans-serif; letter-spacing: .03em; text-transform: uppercase; color: var(--gold); text-shadow: 0 4px 0 #5a3410; }
         #menu, #lobby { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 64px 16px 24px; text-align: center; }
         #menu p, .blurb { max-width: 34rem; margin: 0; line-height: 1.5; }
+        @media (max-width: 600px) { #menu > .blurb { padding: 0 34px; } }
         .panel { width: min(100%, 34rem); padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.28); }
         .panel h2 { margin: 0 0 8px; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
-        #menu.invited .join { order: -1; }
+        #home { display: flex; flex-direction: column; gap: 12px; width: min(100%, 34rem); }
+        /* the home cards share their class name with the manual's parchment pages */
+        #home .card { background: rgba(0,0,0,.28); color: var(--cream); border: 1px solid var(--line); border-radius: 14px; box-shadow: none; padding: 14px; text-align: center; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+        #home .card.promoted { border: 2px solid var(--gold); }
+        #home .slbl { font-size: .8rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+        #home input { width: 100%; text-align: center; } #home a.btn { text-decoration: none; }
+        #home .hint { margin: 0; font-size: .85rem; color: var(--muted); }
+        .job { max-width: 30rem; margin: 0; padding: 10px 14px; border: 2px solid var(--gold); border-radius: 12px; font-weight: 800; line-height: 1.4; }
         .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; }
         .btn { font: 900 1.05rem 'Trebuchet MS', system-ui, sans-serif; text-transform: uppercase; color: #2a1205; background: linear-gradient(180deg, #ffe08a, #ffab3a);
             border: 3px solid #2a1205; border-radius: 12px; padding: 13px 20px; min-height: 48px; cursor: pointer; box-shadow: 0 5px 0 #7d4a0a; touch-action: manipulation; }
         .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #7d4a0a; }
         .btn.ghost { color: var(--cream); background: rgba(255,255,255,.08); border-color: var(--line); box-shadow: none; }
         input { font: 800 1.05rem 'Trebuchet MS', system-ui, sans-serif; color: var(--cream); background: rgba(255,255,255,.08); border: 2px solid var(--line); border-radius: 10px; padding: 11px 12px; }
-        #join-code { width: 6em; text-align: center; letter-spacing: .2em; text-transform: uppercase; }
+        #join-code, #tv-code { text-align: center; letter-spacing: .2em; text-transform: uppercase; }
         .note { min-height: 1.3em; margin: 6px 0 0; color: var(--muted); }
         .back { color: var(--muted); }
         #room-code { font: 900 clamp(2.8rem, 12vw, 5rem)/1 Impact, sans-serif; letter-spacing: .18em; color: var(--gold); }
@@ -56,8 +64,8 @@
         #crew-top { display: flex; align-items: center; gap: 14px; padding: 62px 4px 8px; }
         #crew-top time { font: 900 2rem Impact, sans-serif; color: var(--gold); margin-left: auto; } time.hot, #tv-clock.hot { color: #ff6a5a !important; }
         .strikes i { font-style: normal; opacity: .2; margin-left: 2px; } .strikes i.on { opacity: 1; color: #ff5a4a; }
-        #lamps, #tv-lamps { display: flex; flex-wrap: wrap; gap: 6px; } #lamps span, #tv-lamps span { padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line); font-size: .82rem; font-weight: 800; }
-        #lamps .done, #tv-lamps .done { background: #1d5a34; }
+        #lamps { display: flex; flex-wrap: wrap; gap: 6px; } #lamps span { padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line); font-size: .82rem; font-weight: 800; }
+        #lamps .done { background: #1d5a34; }
         /* on a phone each fault is a button that shows only its pages */
         #lamps button { min-height: 40px; padding: 6px 12px; border-radius: 99px; border: 2px solid var(--line); background: transparent; color: inherit; font: 800 .85rem inherit; font-family: inherit; }
         #lamps button.done { background: #1d5a34; } #lamps button.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
@@ -71,21 +79,46 @@
         h2.big { font: 900 2.4rem Impact, sans-serif; color: var(--gold); margin: 12px 0 0; }
 
         /* the big screen */
-        #tv { position: fixed; inset: 0; z-index: 2; }
-        #tv-canvas { width: 100%; height: 100%; display: block; }
+        #tv { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; }
+        #tv-canvas { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; }
+        #tv-hud small { font-size: 1.8vmin; letter-spacing: .14em; text-transform: uppercase; color: var(--cream); }
+        #tv-journey { position: absolute; left: 50%; top: 2vmin; transform: translateX(-50%); display: flex; gap: .8vmin; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+        #tv-journey li { padding: .8vmin 1.4vmin; border-radius: 99px; background: rgba(20,10,24,.82); border: 2px solid var(--line); font-size: 1.9vmin; font-weight: 800; }
+        #tv-journey li.done { opacity: .6; } #tv-journey li.next { border-color: var(--gold); color: var(--gold); }
+        #tv-help { flex: none; padding: 1.2vmin 9vmin 1.6vmin 2vmin; background: #140d18; border-top: 3px solid var(--gold); text-align: center; }
+        #tv-help .now { margin: 0 0 1vmin; font-size: 2.6vmin; font-weight: 900; }
+        #tv-help .faults { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1.2vmin; }
+        #tv-help article { text-align: left; border: 2px solid var(--line); border-radius: 1.4vmin; padding: 1vmin 1.4vmin; background: rgba(255,255,255,.05); }
+        #tv-help article.done { border-color: #6dff9a; opacity: .55; }
+        #tv-help h3 { margin: 0 0 .5vmin; font-size: 2.3vmin; color: var(--gold); }
+        #tv-help p { margin: .4vmin 0; font-size: 1.9vmin; font-weight: 700; line-height: 1.3; } #tv-help .who { color: var(--muted); }
+        #tv-help .row { display: flex; gap: 1.4vmin; align-items: flex-start; } #tv-help figure { flex: none; max-width: 45%; }
+        #tv-help .peek i { width: 3vmin; height: 3vmin; font-size: 1.9vmin; } #tv-help figure small { font-size: 1.5vmin; }
+        /* what may be shared of a fault: its moving parts, never its colours or words */
+        figure { margin: 0; text-align: center; } figure small { display: block; margin-top: 3px; color: var(--muted); font-weight: 700; }
+        .peek { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: 3px; justify-content: center; }
+        .peek i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: #2c2036; border: 1px solid var(--line); font-style: normal; font-weight: 900; color: var(--cream); line-height: 1; }
+        .peek i.lit { background: #c89b3c; color: #1c1220; }
+        .peeks { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin-bottom: 4px; }
+        .peeks article { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: rgba(255,255,255,.04); }
+        .peeks h3 { margin: 0 0 6px; font-size: .8rem; color: var(--gold); text-transform: uppercase; letter-spacing: .08em; } .peeks p { margin: 6px 0 0; font-size: .85rem; font-weight: 700; }
+        body.sim #tv-journey { top: 8vmin; } body.sim #tv-clues { top: 16vmin; }
+        /* before departure: the shared big-screen lobby, with how to play under it */
+        #tv-lobby { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: rgba(16,8,20,.95); }
+        #tv-lobby .cxl { position: static; flex: 1; min-height: 0; gap: 1.4vmin; padding: 2vmin; }
+        #tv-lobby .cxl-qr { width: 30vmin; } #tv-lobby .cxl-title { font-size: 7vmin; }
+        #tv-lobby .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.6vmin; padding: 0 9vmin 2.4vmin 2.4vmin; }
+        #tv-lobby .roles div { border: 2px solid var(--line); border-radius: 1.6vmin; padding: 1.4vmin 1.8vmin; font-size: 2.1vmin; font-weight: 700; line-height: 1.35; }
+        #tv-lobby .roles b { display: block; font-size: 2.5vmin; color: var(--gold); margin-bottom: .5vmin; }
         .clues { background: rgba(20,10,24,.9); border: 2px solid #6dff9a; border-radius: 14px; padding: 10px 14px; text-align: left; color: #fff1dc; }
         .clues h3 { margin: 0 0 6px; color: #6dff9a; font-size: 1rem; } .clues p { margin: 4px 0; font-weight: 700; } .clues b { color: #ffd36b; }
-        #tv-clues { position: absolute; right: 9vmin; top: 12vmin; width: min(34vw, 54vmin); } #tv-clues .clues h3 { font-size: 3vmin; } #tv-clues .clues p { font-size: 2.4vmin; }
+        #tv-clues { position: absolute; right: 9vmin; top: 9vmin; width: min(34vw, 54vmin); } #tv-clues .clues h3 { font-size: 3vmin; } #tv-clues .clues p { font-size: 2.4vmin; }
         #tv-hud { position: absolute; left: 2.5vmin; top: 2.5vmin; display: grid; gap: 1vmin; justify-items: start; font-weight: 900; text-shadow: 0 2px 6px #000; }
         #tv-clock { font: 900 11vmin/1 Impact, sans-serif; color: var(--gold); }
-        #tv-jump { font-size: 2.8vmin; } #tv-strikes { font-size: 5vmin; } #tv-lamps { flex-direction: column; } #tv-lamps span { font-size: 2.2vmin; background: rgba(0,0,0,.5); }
+        #tv-jump { font-size: 2.4vmin; } #tv-strikes { font-size: 5vmin; } #tv-strike-note { max-width: 24vmin; }
         #tv-log { position: absolute; right: 3vmin; top: 12vmin; width: min(38vw, 60vmin); font-size: 2.6vmin; background: rgba(20,10,24,.92); border: 2px solid var(--gold); border-radius: 2vmin; padding: 2vmin; }
-        /* before departure the big screen shows the way in, beside the machine */
-        body[data-screen="tv"] #lobby { position: fixed; z-index: 3; right: 2vmin; top: 2vmin; bottom: 12vmin; width: min(42vw, 62vmin); padding: 2vmin; overflow: auto; background: rgba(20,10,24,.9); border: 2px solid var(--line); border-radius: 2vmin; }
-        body[data-screen="tv"] #lobby h1 { font-size: 5vmin; }
-
         #brief { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; background: #140d18; }
-        body.briefing[data-screen="tv"] #lobby, body.briefing #tv-hud, body.briefing #tv-clues, body.briefing #tv-log { display: none !important; }
+        body.briefing #tv-lobby, body.briefing #tv-journey, body.briefing #tv-help, body.briefing #tv-hud, body.briefing #tv-clues, body.briefing #tv-log { display: none !important; }
         #brief-skip { position: fixed; z-index: 30; right: 12px; bottom: 12px; font-size: .9rem; padding: 9px 14px; min-height: 40px; }
         .audio-togs { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 95; }
         #game-controls { z-index: 95; }
@@ -96,31 +129,8 @@
 <body data-screen="menu">
     <main id="menu">
         <h1>The Contraption</h1>
-        <p class="blurb">One of you is shut inside a wheezing time machine. The rest have the instruction manual, and can’t see a thing. You are stranded among the dinosaurs, three jumps from home. Talk fast.</p>
-        <label>Your name <input id="name" data-save-name maxlength="16" placeholder="Name" autocomplete="off"></label>
-        <section class="panel">
-            <h2>Play together</h2>
-            <div class="actions">
-                <button class="btn" id="tv-btn">📺 Host on this big screen</button>
-                <button class="btn ghost" id="host-btn">🕹️ I’ll work the machine here</button>
-            </div>
-        </section>
-        <section class="panel join">
-            <h2>Join a room</h2>
-            <div class="actions">
-                <input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
-                <button class="btn" id="join-btn">Join</button>
-            </div>
-            <p class="note">In a headset? Join with the code, then choose to work the machine.</p>
-        </section>
-        <section class="panel">
-            <h2>On your own</h2>
-            <div class="actions">
-                <button class="btn ghost" id="solo-btn">Practise (manual included)</button>
-                <button class="btn ghost" id="solo-vr" hidden>🥽 Practise in VR</button>
-                <a class="btn ghost" href="?mode=demo">👁 Watch a demo</a>
-            </div>
-        </section>
+        <p class="blurb">One of you is the controller, shut inside a wheezing time machine in a headset or on a laptop. Everyone else holds pages of the manual on their phones. Talk fast.</p>
+        <div id="home"></div>
         <p id="notice" class="note"></p>
         <a class="back" href="index.html">← all games</a>
     </main>
@@ -129,17 +139,20 @@
         <h1>The Contraption</h1>
         <div id="room-code">----</div>
         <div id="qr" class="qr" hidden></div>
+        <p id="job" class="job"></p>
         <ul id="roster"></ul>
         <p id="lobby-status" class="note"></p>
-        <button class="btn" id="claim-btn" hidden>🕹️ I’ll work the machine</button>
+        <button class="btn" id="claim-btn" hidden>🕹️ I’ll be the controller</button>
         <div id="enter-btns" class="actions" hidden>
             <button class="btn" id="enter-vr" hidden>🥽 Step inside in VR</button>
             <button class="btn ghost" id="enter-screen">🖥 Step inside on this screen</button>
         </div>
         <button class="btn" id="start-btn" hidden>▶ Head for home</button>
         <button class="btn ghost" id="blots-btn" title="With two or more readers, some words are missing from the pages and are on somebody else’s scrap">✂️ Torn-out words: ON</button>
-        <p class="note">Missing words are on another reader’s scrap. Needs two or more readers.</p>
-        <button class="btn ghost" id="replay-btn" hidden>🎓 How to play</button>
+        <p class="note">Torn-out words are on another reader’s scrap. Needs two or more readers.</p>
+        <button class="btn ghost" id="replay-btn" hidden>🎓 Play the briefing on the TV</button>
+        <button class="btn ghost" id="unclaim-btn" hidden>📖 I’d rather give clues</button>
+        <div id="share"></div>
         <button class="btn ghost" id="leave-btn">Leave</button>
     </section>
 
@@ -163,13 +176,16 @@
     <section id="tv" hidden>
         <canvas id="tv-canvas" aria-label="The time machine, seen from outside"></canvas>
         <canvas id="brief" aria-label="Professor Ticktock explains how to play" hidden></canvas>
-        <div id="tv-hud"><div id="tv-clock"></div><div id="tv-jump"></div><div id="tv-strikes" class="strikes"></div><div id="tv-lamps"></div></div>
+        <div id="tv-hud"><small id="tv-clock-label">Steam left</small><div id="tv-clock"></div><div id="tv-jump"></div><div id="tv-strikes" class="strikes"></div><small id="tv-strike-note"></small></div>
+        <ol id="tv-journey"></ol>
         <div id="tv-clues"></div>
         <div id="tv-log" hidden></div>
+        <div id="tv-help" hidden></div>
+        <div id="tv-lobby" hidden></div>
     </section>
 
     <button class="btn" id="brief-skip" hidden>Skip ⏭</button>
-    <div id="demo-tag" hidden>Demo <a href="contraption.html">Play it yourself</a></div>
+    <div id="demo-tag" hidden><span>Simulation</span> <a href="contraption.html">Play it yourself</a></div>
 
     <div class="audio-togs">
         <button id="tog-music" title="Music on/off" onclick="toggleMusic()">🎵</button>
@@ -182,13 +198,13 @@
     <script src="p2p.js?v=20261223-de5c0c7"></script>
     <script src="ambient.js?v=20261223-de5c0c7"></script>
     <script src="retro-rooms.js?v=12"></script>
-    <script src="contraption-puzzles.js?v=4"></script>
-    <script src="contraption-play.js?v=10"></script>
-    <script src="contraption-eras.js?v=5"></script>
+    <script src="contraption-puzzles.js?v=5"></script>
+    <script src="contraption-play.js?v=12"></script>
+    <script src="contraption-eras.js?v=6"></script>
     <script src="contraption-sky.js?v=8"></script>
     <script src="contraption-interior.js?v=2"></script>
     <script src="contraption-tv.js?v=11"></script>
-    <script src="contraption-intro.js?v=1"></script>
+    <script src="contraption-intro.js?v=2"></script>
     <script>
         // Audio flags and the slow pad that ambient.js plays.
         const AMBIENT_CHORDS = [[147, 220, 277], [131, 196, 247], [117, 175, 233], [131, 208, 262]];
@@ -199,6 +215,6 @@
         if (!musicOn) document.getElementById('tog-music').classList.add('off');
         if (!sfxOn) document.getElementById('tog-sfx').classList.add('off');
     </script>
-    <script src="contraption.js?v=29"></script>
+    <script src="contraption.js?v=32"></script>
 </body>
 </html>
