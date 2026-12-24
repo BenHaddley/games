@@ -4,7 +4,7 @@ One player is shut inside a wheezing time machine (a VR headset, or a screen). E
 instruction manual on their phones and cannot see the machine. Talk, or land among the dinosaurs.
 
 The story: the crew are stranded among the dinosaurs, and three jumps through time get them home
-(two of twelve places, then home). Failing a jump sends the dinosaurs after them.
+(two of twenty-two places, then home). Failing a jump sends the dinosaurs after them.
 
 **Inspired by** Keep Talking and Nobody Explodes (one person sees, the others read). The name, machine,
 puzzles, symbols, words, pictures and sounds are our own, made in code.
@@ -73,12 +73,12 @@ bare-hand pinch all press it; one squeeze is one press; stations wrap round you 
 ## The view outside
 
 `contraption-sky.js` holds the fragment shader code that gives the colour seen in any direction for each of
-sixteen scenes (the twelve places, dinosaurs, home, the time tunnel, space), compiled a scene at a time and ahead of need. The cabin draws it into
+twenty-six scenes (the twenty-two places, dinosaurs, home, the time tunnel, space), compiled a scene at a time and ahead of need. The cabin draws it into
 one all-round picture behind the glass, repainted a strip at a time; the big screen
 runs it on an offscreen WebGL canvas, panning round the same view as the windows. No downloaded pictures. `contraption-eras.js` decides which
 scene and what the dashboard says.
 
-A voyage picks two of the twelve places (`STOPS` in `contraption-play.js`), visits them in whatever order they are drawn (forwards or back in time)
+A voyage picks two of the twenty-two places (`STOPS` in `contraption-play.js`), visits them in whatever order they are drawn (forwards or back in time)
 and ends at home. `?stops=rome,moon` picks them for practice. Nothing outside or on the dashboard
 changes until a fault is fixed: the place you set out from, then the tunnel, then space (past half
 mended), then the destination.

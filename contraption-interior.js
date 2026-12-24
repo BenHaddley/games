@@ -70,6 +70,48 @@ const ContraptionInterior = (() => {
             for (let k = 0; k < 5; k++) { const a = k * TAU / 5; oval(g, x + Math.cos(a) * s * .2, y + Math.sin(a) * s * .2, s * .17, s * .11, a, c); }
             dot(g, x, y, s * .11, d); for (const side of [-1, 1]) oval(g, x + side * s * .34, y + s * .32, s * .14, s * .06, side * -.6, '#5a8a4a');
         },
+        domes(g, x, y, s, c, d) {
+            g.fillStyle = d; g.beginPath(); g.arc(x, y + s * .2, s * .38, Math.PI, 0); g.fill();
+            for (const k of [.13, .26]) { g.strokeStyle = c; g.lineWidth = s * .03; g.beginPath(); g.ellipse(x, y + s * .2, s * k, s * .38, 0, Math.PI, 0); g.stroke(); }
+            line(g, [[x - s * .46, y + s * .22], [x + s * .46, y + s * .22]], c, s * .07); dot(g, x + s * .3, y - s * .3, s * .08, c);
+        },
+        diamonds(g, x, y, s, c, d, i) {
+            for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const px = x + a * s * .3, py = y + b * s * .3; shape(g, [[px, py - s * .15], [px + s * .15, py], [px, py + s * .15], [px - s * .15, py]], (a + b + i) & 1 ? c : d); }
+        },
+        blossom(g, x, y, s, c, d) {
+            line(g, [[x - s * .5, y + s * .3], [x - s * .1, y + s * .05], [x + s * .45, y + s * .1]], '#3a2420', s * .05);
+            for (const [px, py, r] of [[-.15, -.12, .26], [.26, .2, .17], [.3, -.25, .11]]) { for (let k = 0; k < 5; k++) { const a = k * TAU / 5 - 1.2; dot(g, x + (px + Math.cos(a) * r * .55) * s, y + (py + Math.sin(a) * r * .55) * s, r * s * .42, c); } dot(g, x + px * s, y + py * s, r * s * .25, d); }
+        },
+        cogs(g, x, y, s, c, d, i) {
+            for (let k = 0; k < 10; k++) { const a = k * TAU / 10 + i; line(g, [[x + Math.cos(a) * s * .28, y + Math.sin(a) * s * .28], [x + Math.cos(a) * s * .43, y + Math.sin(a) * s * .43]], c, s * .1); }
+            ring(g, x, y, s * .24, c, s * .12); dot(g, x, y, s * .08, d);
+        },
+        sunface(g, x, y, s, c, d) {
+            for (let k = 0; k < 12; k++) { const a = k * TAU / 12; shape(g, [[x + Math.cos(a - .18) * s * .28, y + Math.sin(a - .18) * s * .28], [x + Math.cos(a) * s * .5, y + Math.sin(a) * s * .5], [x + Math.cos(a + .18) * s * .28, y + Math.sin(a + .18) * s * .28]], c); }
+            dot(g, x, y, s * .27, c); for (const side of [-1, 1]) dot(g, x + side * s * .1, y - s * .06, s * .045, d); line(g, [[x - s * .12, y + s * .1], [x + s * .12, y + s * .1]], d, s * .045);
+        },
+        arches(g, x, y, s, c, d) {
+            for (const [k, colour] of [[1, c], [.62, d]]) { g.strokeStyle = colour; g.lineWidth = s * .055; g.beginPath(); g.moveTo(x - s * .32 * k, y + s * .46); g.lineTo(x - s * .32 * k, y); g.quadraticCurveTo(x - s * .34 * k, y - s * .3 * k, x, y - s * .48 * k); g.quadraticCurveTo(x + s * .34 * k, y - s * .3 * k, x + s * .32 * k, y); g.lineTo(x + s * .32 * k, y + s * .46); g.stroke(); }
+            dot(g, x, y + s * .16, s * .07, c);
+        },
+        shells(g, x, y, s, c, d) {
+            for (let k = 0; k < 9; k++) { const a = Math.PI + .25 + k * (Math.PI - .5) / 8; line(g, [[x, y + s * .3], [x + Math.cos(a) * s * .46, y + s * .3 + Math.sin(a) * s * .66]], k % 2 ? c : d, s * .075); }
+            dot(g, x, y + s * .32, s * .11, c);
+        },
+        compass(g, x, y, s, c, d) {
+            ring(g, x, y, s * .3, d, s * .04);
+            for (let k = 0; k < 8; k++) { const a = k * TAU / 8, r = s * (k % 2 ? .3 : .48); shape(g, [[x + Math.cos(a) * r, y + Math.sin(a) * r], [x + Math.cos(a + 1.6) * s * .09, y + Math.sin(a + 1.6) * s * .09], [x, y]], k % 2 ? d : c); }
+        },
+        fleur(g, x, y, s, c, d) {
+            oval(g, x, y - s * .18, s * .11, s * .3, 0, c);
+            for (const side of [-1, 1]) oval(g, x + side * s * .22, y - s * .02, s * .08, s * .23, side * .75, c);
+            line(g, [[x - s * .22, y + s * .18], [x + s * .22, y + s * .18]], d, s * .09); shape(g, [[x - s * .12, y + s * .22], [x + s * .12, y + s * .22], [x, y + s * .46]], c);
+        },
+        circuit(g, x, y, s, c, d, i) {
+            for (let k = 0; k < 4; k++) { const a = (k + i) * TAU / 4, to = (px, py) => [x + Math.cos(a) * px - Math.sin(a) * py, y + Math.sin(a) * px + Math.cos(a) * py];
+                line(g, [to(s * .1, 0), to(s * .24, 0), to(s * .36, s * .14), to(s * .46, s * .14)], k % 2 ? d : c, s * .045); dot(g, ...to(s * .46, s * .14), s * .055, k % 2 ? d : c); }
+            g.strokeStyle = c; g.lineWidth = s * .05; g.strokeRect(x - s * .11, y - s * .11, s * .22, s * .22);
+        },
         vortex(g, x, y, s, c, d, i) {
             for (let k = 1; k <= 4; k++) { g.strokeStyle = k % 2 ? c : d; g.lineWidth = s * .045; g.beginPath(); g.arc(x, y, s * .11 * k, k * 1.3 + i, k * 1.3 + i + 4.4); g.stroke(); }
         }
@@ -93,6 +135,16 @@ const ContraptionInterior = (() => {
         west: theme('badges', ['#a0724a', '#6a4626'], ['#7a5230', '#48301a'], ['#8a6a46', '#caa878'], ['#e8c070', '#3a2414'], ['#96704a', '#866240', '#a67e56'], ['#d88a4a', '#5a2a1a'], 0xffb060),
         moon: theme('lights', ['#aab0b8', '#6e747e'], ['#4e545e', '#2e323a'], ['#8a909a', '#e8ecf2'], ['#ffb020', '#c0c8d4'], ['#6a7078', '#5e646c', '#767c84'], ['#20283a', '#05070e'], 0xe8f0ff),
         home: theme('flowers', ['#e8d0a8', '#c8a878'], ['#7a5236', '#4a2e1c'], ['#b89050', '#f0d898'], ['#d8607a', '#f2c230'], ['#8a5c38', '#7c5030', '#986842'], ['#f0c890', '#8a5a6a'], 0xffe0b0),
+        mars: theme('domes', ['#b4553a', '#73301f'], ['#5a3a34', '#341f1c'], ['#9aa4b0', '#eef2f8'], ['#8fe0ff', '#ffb04a'], ['#7a3e2a', '#6c3624', '#884630'], ['#e0906a', '#5a2a24'], 0xffc0a0),
+        venice: theme('diamonds', ['#c8705a', '#8a3e34'], ['#1e4a58', '#102c36'], ['#b8913c', '#f6dc90'], ['#e8c060', '#a8283a'], ['#d8cbb4', '#8a5a4a', '#e4dac6'], ['#e8907a', '#3a3470'], 0xffc090),
+        japan: theme('blossom', ['#efe4d2', '#c8b8a0'], ['#8a1c1c', '#560c0c'], ['#2a2024', '#8a7a70'], ['#f2a0b8', '#fff0c8'], ['#b0a060', '#a29254', '#bcae6e'], ['#f4b8c4', '#4a7ac0'], 0xffe0d8),
+        london: theme('cogs', ['#4a3a34', '#2a201c'], ['#1c3430', '#0c1c1a'], ['#8a6e34', '#e0c070'], ['#c8a050', '#7a8a90'], ['#3a2a22', '#32241c', '#443028'], ['#4a5060', '#141824'], 0xffb050),
+        peru: theme('sunface', ['#8a8672', '#56523f'], ['#4a5a30', '#2c361c'], ['#b8861e', '#ffd860'], ['#f0c030', '#8a3a1a'], ['#6a6450', '#5e5846', '#76705a'], ['#7ab0e0', '#2a5a8a'], 0xffe0a0),
+        agra: theme('arches', ['#f6efe8', '#d4c4bc'], ['#e4d4cc', '#b49a94'], ['#c09a50', '#fbe4a4'], ['#2f7a5a', '#b8324a'], ['#e8ded6', '#d6cac2', '#f2ebe4'], ['#f4b4a0', '#5a6ab0'], 0xffd8c8),
+        atlantis: theme('shells', ['#2a7a72', '#14464a'], ['#135060', '#082c3a'], ['#5ab8a0', '#c0fce0'], ['#f0c8a8', '#7ae8d0'], ['#3a6a5a', '#306050', '#447464'], ['#3ab0b8', '#042438'], 0x60e0d0),
+        pole: theme('compass', ['#8a3a28', '#582014'], ['#3a4a6a', '#202c46'], ['#a0b0c8', '#f0f6ff'], ['#f4f8ff', '#ffa040'], ['#7a5a40', '#6c4e36', '#86664a'], ['#20b080', '#050c28'], 0xb8ffd8),
+        castle: theme('fleur', ['#8e877a', '#58534a'], ['#7a1c28', '#480c16'], ['#a88a3a', '#f0d478'], ['#f2c84a', '#2a4ab0'], ['#6a5438', '#5e4a30', '#766040'], ['#6aa0e0', '#24488a'], 0xffc878),
+        future: theme('circuit', ['#2a2a4e', '#12122a'], ['#1a1238', '#0a061a'], ['#30b8d8', '#b0fcff'], ['#40f0ff', '#ff50c0'], ['#1a1a34', '#14142a', '#22223e'], ['#8a3ab0', '#080a30'], 0x90d0ff),
         vortex: theme('vortex', ['#3a1a6a', '#160a30'], ['#240e48', '#0a0418'], ['#b038d8', '#ff9cf4'], ['#5ce8ff', '#ff6ad8'], ['#1c0c38', '#160830', '#241046'], ['#8a2ac0', '#14062c'], 0xd060ff),
         space: theme('lights', ['#24405e', '#0e1a2c'], ['#122238', '#070d18'], ['#4a80b0', '#b0e0ff'], ['#4cf0c0', '#3a6a9a'], ['#14243a', '#0f1c2e', '#1a2e48'], ['#1a3a60', '#04080f'], 0x80c0ff)
     };

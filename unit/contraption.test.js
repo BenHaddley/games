@@ -168,8 +168,8 @@ test('the copycat pages never tell you to copy', () => {
     }
 });
 
-test('a voyage picks two places out of a dozen, visits them in any order, and ends at home', () => {
-    assert.equal(Object.keys(C.STOPS).length, 12);
+test('a voyage picks two places out of twenty-two, visits them in any order, and ends at home', () => {
+    assert.equal(Object.keys(C.STOPS).length, 22);
     const g = C.newGame(5), routes = new Set(), seen = new Set(), ways = new Set();
     for (let i = 0; i < 60; i++) {
         g.phase = 'lobby';
@@ -180,7 +180,7 @@ test('a voyage picks two places out of a dozen, visits them in any order, and en
         routes.add(g.route.join()); seen.add(a); seen.add(b);
         assert.equal(C.status(g).era, C.STOPS[a].era);
     }
-    assert.ok(routes.size > 20 && seen.size === 12, `${routes.size} routes, ${seen.size} places`);
+    assert.ok(routes.size > 20 && seen.size === 22, `${routes.size} routes, ${seen.size} places`);
     assert.equal(ways.size, 2, 'sometimes forwards in time, sometimes back');
     g.phase = 'lobby'; g.wanted = ['moon', 'ice']; C.start(g);
     assert.deepEqual(g.route, ['moon', 'ice', 'home']);

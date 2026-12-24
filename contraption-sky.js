@@ -3,7 +3,7 @@
 // look into the same place. Everything is worked out in the shader: no pictures are downloaded.
 // The viewer is at the origin, the ground is 6 m below, -z is straight ahead.
 const ContraptionSky = (() => {
-    const SCENES = { dino: 0, pharaohs: 1, sail: 2, home: 3, vortex: 4, space: 5, ice: 6, stonehenge: 7, greece: 8, rome: 9, maya: 10, viking: 11, moai: 12, wall: 13, west: 14, moon: 15 };
+    const SCENES = { dino: 0, pharaohs: 1, sail: 2, home: 3, vortex: 4, space: 5, ice: 6, stonehenge: 7, greece: 8, rome: 9, maya: 10, viking: 11, moai: 12, wall: 13, west: 14, moon: 15, mars: 16, venice: 17, japan: 18, london: 19, peru: 20, agra: 21, atlantis: 22, pole: 23, castle: 24, future: 25 };
     const FRAG = `
 precision highp float;
 varying vec2 vUv;
@@ -937,6 +937,410 @@ vec3 space(vec3 rd) {
     return c;
 }
 
+// ── ten more places ───────────────────────────────────────────────────────
+// water in front of us: mirrors what is above it, broken up by ripples
+vec3 ripples(vec3 rd) { return vec3(rd.x + (noise(rd.xz / -rd.y * 1.3 + uTime * 0.5) - 0.5) * 0.02, -rd.y + (noise(rd.xz / -rd.y * 2.1 - uTime * 0.6) - 0.5) * 0.02, rd.z); }
+
+vec3 mars(vec3 rd) {
+    vec3 sun = normalize(vec3(-0.45, 0.22, -0.86)), haze = vec3(0.82, 0.55, 0.40);
+    vec3 c = sky(rd, sun, vec3(0.30, 0.20, 0.24), haze, vec3(0.35, 0.55, 1.0), 0.12);
+    c += vec3(0.85, 0.8, 0.75) * (fill(length(rd - normalize(vec3(0.35, 0.5, -0.8))) - 0.016, 0.003) + fill(length(rd - normalize(vec3(-0.12, 0.62, -0.78))) - 0.007, 0.002));
+    range(rd, c, 0.15, 2.2, 210.0, vec3(0.45, 0.20, 0.12), vec3(0.62, 0.34, 0.20), 0.1, haze, 0.35);
+    if (rd.y < -0.003) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        float rock = step(0.8, noise(p.xz * 0.7)) * exp(-t * 0.02);
+        c = air(vec3(0.66, 0.29, 0.14) * (0.6 + 0.6 * fbm(p.xz * 0.12) + 0.3 * fbm(p.xz * 2.0)) * (1.0 - 0.35 * rock), haze, t, 0.005);
+    }
+    for (int i = 0; i < 3; i++) {                    // the settlement: glass domes, lit inside
+        float f = float(i), D = 55.0 + f * 9.0, R = 9.0 - f * 1.8;
+        vec2 q = standing(rd, D) - vec2(i == 0 ? -20.0 : i == 1 ? 4.0 : 27.0, GROUND);
+        float d = max(length(q) - R, -q.y);
+        vec3 glass = mix(vec3(0.55, 0.80, 0.90), vec3(1.0, 0.82, 0.45), step(q.y, R * 0.3) * step(0.5, fract(q.x * 0.5)));
+        float rib = step(0.93, fract(atan(q.x, q.y) * 4.0)) + step(0.93, fract(length(q) * 0.45));
+        paintOver(c, d, mix(glass * (0.55 + 0.45 * q.y / R), vec3(0.2), min(rib, 1.0)), haze, D, 0.004);
+        paintOver(c, quad(q - vec2(0, 0.4), vec2(R * 1.12, 0.7)), vec3(0.45, 0.42, 0.40), haze, D, 0.004);
+    }
+    {                                                // a rocket waiting on its pad
+        vec2 q = standing(rd, 48.0) - vec2(34.0, GROUND);
+        float d = min(ellipse(q - vec2(0, 9.0), vec2(2.0, 8.0)), min(capsule(q, vec2(-1.2, 4.0), vec2(-3.4, 0.2), 0.5, 0.2), capsule(q, vec2(1.2, 4.0), vec2(3.4, 0.2), 0.5, 0.2)));
+        paintOver(c, d, vec3(0.90, 0.90, 0.93) * (0.7 + 0.25 * clamp(-q.x, -1.0, 1.0)), haze, 48.0, 0.003);
+        paintOver(c, length(q - vec2(0, 11.0)) - 0.8, vec3(0.12, 0.22, 0.34), haze, 48.0, 0.003);
+        c += vec3(1.0, 0.2, 0.1) * exp(-length(q - vec2(0, 17.4)) * 1.6) * step(0.0, sin(uTime * 3.0));
+    }
+    blowing(rd, c, vec3(0.90, 0.60, 0.42), 1.7, 0.8);
+    return c;
+}
+
+vec3 venetianSky(vec3 rd) { return sky(rd, normalize(vec3(0.5, 0.16, -0.85)), vec3(0.20, 0.24, 0.52), vec3(0.98, 0.66, 0.48), vec3(1.0, 0.55, 0.3), 0.35); }
+vec3 palazzi(vec3 rd) {
+    vec3 haze = vec3(0.90, 0.64, 0.54), c = venetianSky(rd);
+    vec2 q = standing(rd, 42.0); q.y -= GROUND;
+    float which = floor(q.x / 8.0), x = mod(q.x, 8.0) - 4.0, high = 8.0 + hash(vec2(which, 4.0)) * 7.0;
+    float ang = atan(rd.x, -rd.z);
+    if (abs(ang - 0.62) < 0.07) high = 25.0;         // the bell tower
+    if (q.y < high) {
+        vec3 wall = 0.55 + 0.3 * cos(vec3(0.0, 0.9, 1.7) + hash(vec2(which, 9.0)) * 2.2);
+        wall *= 0.85 + 0.25 * fbm(q * 0.8);
+        vec2 w = vec2(mod(x, 2.0) - 1.0, mod(q.y, 3.2) - 1.3);
+        float window_ = min(quad(w, vec2(0.45, 0.8)), length(w - vec2(0, 0.8)) - 0.45);
+        if (window_ < 0.0 && q.y > 2.0 && q.y < high - 1.5) wall = hash(vec2(which, floor(x / 2.0) + floor(q.y / 3.2) * 7.0)) > 0.5 ? vec3(1.0, 0.80, 0.42) : vec3(0.16, 0.14, 0.22);
+        else if (window_ < 0.14 && q.y > 2.0 && q.y < high - 1.5) wall = vec3(0.96, 0.90, 0.80);
+        if (q.y > high - 0.6) wall = vec3(0.60, 0.26, 0.18);
+        if (abs(x) > 3.9) wall *= 0.6;
+        c = air(wall * 0.85, haze, 42.0, 0.005);
+    }
+    float tip = abs(ang - 0.62) * 42.0 - (31.0 - q.y) * 0.5;
+    if (q.y >= 25.0 && tip < 0.0) c = vec3(0.30, 0.52, 0.42);
+    return c;
+}
+vec3 venice(vec3 rd) {
+    vec3 c = palazzi(rd);
+    if (rd.y < -0.004) {
+        float t = GROUND / rd.y;
+        c = mix(vec3(0.05, 0.17, 0.19), palazzi(ripples(rd)), 0.55 * exp(-t * 0.004));
+        c += step(0.86, noise(vec2(atan(rd.x, -rd.z) * 120.0, t * 1.5 - uTime * 1.5))) * 0.12;
+    }
+    {                                                // gondolas, moored and bobbing
+        vec2 q = standing(rd, 24.0); float ang = atan(rd.x, -rd.z);
+        float which = floor((ang + PI) * 2.0), x = (mod(ang + PI, 0.5) - 0.25) * 24.0, y = q.y - GROUND - 0.3 - sin(uTime * 1.4 + which * 2.0) * 0.12;
+        if (hash(vec2(which, 2.0)) > 0.4) {
+            float d = max(ellipse(vec2(x, y - 0.9 - x * x * 0.035), vec2(4.2, 0.6)), -y);
+            d = min(d, capsule(vec2(x, y), vec2(-3.8, 1.3), vec2(-4.4, 2.4), 0.14, 0.06));
+            d = min(d, capsule(vec2(x, y), vec2(3.8, 1.3), vec2(4.4, 2.6), 0.14, 0.06));
+            paintOver(c, d, vec3(0.05, 0.04, 0.06), vec3(0.5), 24.0, 0.001);
+            paintOver(c, capsule(vec2(x, y), vec2(6.0, -0.4), vec2(6.0, 4.2), 0.16, 0.16), mix(vec3(0.85, 0.12, 0.1), vec3(0.95), step(0.5, fract(y * 1.3))), vec3(0.5), 24.0, 0.001);
+        }
+    }
+    return c;
+}
+
+vec3 fuji(vec3 rd) {
+    vec3 haze = vec3(0.97, 0.80, 0.82), sun = normalize(vec3(-0.55, 0.2, -0.8));
+    vec3 c = sky(rd, sun, vec3(0.30, 0.48, 0.82), haze, vec3(1.0, 0.62, 0.45), 0.25);
+    float ang = atan(rd.x, -rd.z), off = abs(ang - 0.08);
+    float cone = 0.34 - off * 0.52 + 0.1 * off * off + (noise(vec2(ang * 40.0, 1.0)) - 0.5) * 0.008;
+    if (rd.y < min(cone, 0.30)) {
+        float snow = step(0.21 + (noise(vec2(ang * 55.0, 3.0)) - 0.5) * 0.07, rd.y);
+        c = mix(mix(vec3(0.24, 0.28, 0.48), vec3(0.97, 0.95, 0.98), snow) * (ang < 0.08 ? 1.0 : 0.82), haze, 0.22);
+    }
+    range(rd, c, 0.055, 3.0, 230.0, vec3(0.16, 0.28, 0.22), vec3(0.5), 0.3, haze, 0.35);
+    return c;
+}
+vec3 japan(vec3 rd) {
+    vec3 haze = vec3(0.97, 0.80, 0.82), c = fuji(rd);
+    float ang = atan(rd.x, -rd.z);
+    if (rd.y < -0.004) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        if (length(p.xz) > 30.0) c = mix(vec3(0.10, 0.28, 0.40), fuji(ripples(rd)), 0.6);
+        else c = air(mix(vec3(0.25, 0.40, 0.16), vec3(0.95, 0.66, 0.74), step(0.72, noise(p.xz * 2.2))) * (0.7 + 0.5 * fbm(p.xz)), haze, t, 0.004);
+    }
+    {                                                // the red gate in the water
+        vec2 q = standing(rd, 40.0) - vec2(-22.0, GROUND);
+        float d = min(capsule(q, vec2(-4.0, 0.0), vec2(-3.6, 9.0), 0.55, 0.45), capsule(q, vec2(4.0, 0.0), vec2(3.6, 9.0), 0.55, 0.45));
+        d = min(d, min(quad(q - vec2(0, 7.2), vec2(4.8, 0.35)), quad(q - vec2(0, 9.6 + q.x * q.x * 0.016), vec2(6.6, 0.55))));
+        paintOver(c, d, vec3(0.80, 0.14, 0.08), haze, 40.0, 0.003);
+    }
+    {                                                // a pagoda, five roofs high
+        vec2 q = standing(rd, 46.0) - vec2(30.0, GROUND);
+        for (int i = 0; i < 5; i++) {
+            float f = float(i), y = q.y - f * 3.3, w = 5.0 - f * 0.6;
+            paintOver(c, quad(vec2(q.x, y - 1.2), vec2(w * 0.55, 1.2)), mix(vec3(0.60, 0.12, 0.08), vec3(1.0, 0.82, 0.50), step(abs(fract(q.x * 0.6) - 0.5), 0.2) * step(abs(y - 1.2), 0.6)), haze, 46.0, 0.003);
+            paintOver(c, max(abs(q.x) - w - 0.3, abs(y - 2.9 - q.x * q.x / (w * w) * 0.7) - 0.4), vec3(0.14, 0.16, 0.20), haze, 46.0, 0.003);
+        }
+        paintOver(c, capsule(q, vec2(0, 16.0), vec2(0, 21.0), 0.18, 0.06), vec3(0.75, 0.55, 0.15), haze, 46.0, 0.003);
+    }
+    {                                                // blossom trees
+        float which; vec2 q = march(rd, 27.0, 0.0, 34.0, 9.0, which);
+        float d = min(capsule(q, vec2(0), vec2(0.8, 4.0), 0.6, 0.3), capsule(q, vec2(0.5, 2.5), vec2(-2.0, 5.2), 0.25, 0.1));
+        paintOver(c, d, vec3(0.22, 0.12, 0.10), haze, 27.0, 0.003);
+        float cloud = min(length(q - vec2(1.0, 5.6)) - 2.3, min(length(q - vec2(-2.0, 5.6)) - 1.9, length(q - vec2(3.0, 4.4)) - 1.5)) + (noise(q * 3.0 + sin(uTime) * 0.2) - 0.5) * 1.6;
+        paintOver(c, cloud, mix(vec3(0.90, 0.48, 0.64), vec3(1.0, 0.86, 0.90), noise(q * 2.0)), haze, 27.0, 0.003);
+    }
+    c = mix(c, vec3(1.0, 0.75, 0.82), min(flakes(rd, 1.3), 1.0));
+    return c;
+}
+
+vec3 london(vec3 rd) {
+    vec3 haze = vec3(0.24, 0.26, 0.30), moon = normalize(vec3(-0.35, 0.42, -0.84));
+    vec3 c = mix(haze, vec3(0.04, 0.06, 0.14), pow(max(rd.y, 0.0), 0.5));
+    c += vec3(0.9, 0.9, 0.75) * (fill(length(rd - moon) - 0.028, 0.004) + 0.25 * exp(-length(rd - moon) * 9.0));
+    float ang = atan(rd.x, -rd.z);
+    vec2 q = standing(rd, 50.0); q.y -= GROUND;
+    float which = floor(q.x / 6.0), high = 7.0 + hash(vec2(which, 3.0)) * 5.0;
+    float chimney = step(abs(mod(q.x, 6.0) - 1.5 - hash(vec2(which, 5.0)) * 3.0), 0.4);
+    if (q.y < high + chimney * 2.0) {
+        c = vec3(0.09, 0.08, 0.10) * (0.8 + 0.5 * fbm(q * 2.0));
+        vec2 w = vec2(mod(q.x, 2.0) - 1.0, mod(q.y, 3.0) - 1.5);
+        if (quad(w, vec2(0.4, 0.65)) < 0.0 && q.y < high - 1.0 && hash(vec2(floor(q.x / 2.0), floor(q.y / 3.0))) > 0.68) c = vec3(0.95, 0.68, 0.28) * (abs(w.x) < 0.05 || abs(w.y) < 0.05 ? 0.4 : 1.0);
+        c = mix(c, haze, 0.35);
+    }
+    {                                                // the clock tower
+        vec2 p = standing(rd, 46.0) - vec2(17.0, GROUND);
+        float d = min(quad(p - vec2(0, 10.0), vec2(2.8, 10.0)), quad(p - vec2(0, 21.0), vec2(3.4, 2.8)));
+        d = min(d, max(abs(p.x) - (31.0 - p.y) * 0.45, 23.5 - p.y));
+        paintOver(c, d, vec3(0.20, 0.16, 0.11) * (0.8 + 0.4 * step(0.5, fract(p.x * 0.8))), haze, 46.0, 0.004);
+        vec2 face = p - vec2(0, 21.0); float r = length(face);
+        if (r < 2.3) c = r > 2.0 ? vec3(0.55, 0.42, 0.16) : vec3(1.0, 0.93, 0.68);
+        float hand = min(capsule(face, vec2(0), vec2(sin(uTime * 0.2), cos(uTime * 0.2)) * 1.8, 0.1, 0.08), capsule(face, vec2(0), vec2(-1.0, 0.6), 0.16, 0.12));
+        c = mix(c, vec3(0.08), fill(hand, 0.05) * step(r, 2.0));
+    }
+    if (rd.y < -0.004) {                             // wet cobbles
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        vec2 stone = fract(p.xz * 1.3 + vec2(0, step(0.5, fract(p.x * 0.65)) * 0.5)) - 0.5;
+        c = vec3(0.13, 0.13, 0.16) * (0.6 + 0.8 * hash(floor(p.xz * 1.3))) * (1.0 - dot(stone, stone));
+        c += vec3(0.9, 0.6, 0.25) * pow(max(cos(ang * 8.0), 0.0), 18.0) * noise(vec2(ang * 90.0, t * 1.2)) * 0.45 * exp(-t * 0.02);
+        c = air(c, haze, t, 0.012);
+    }
+    {                                                // gas lamps all along the street
+        float n; vec2 p = march(rd, 20.0, 0.0, 15.7, 7.85, n);
+        float d = min(capsule(p, vec2(0), vec2(0, 5.2), 0.16, 0.09), quad(p - vec2(0, 5.8), vec2(0.45, 0.55)));
+        paintOver(c, d, vec3(0.03), haze, 20.0, 0.001);
+        float flame = length(p - vec2(0, 5.8));
+        c += vec3(1.0, 0.70, 0.30) * (fill(flame - 0.32, 0.06) + exp(-flame * 1.1) * (0.5 + 0.08 * sin(uTime * 11.0 + n * 3.0)));
+    }
+    float fog = fbm(vec2(ang * 5.0 - uTime * 0.09, rd.y * 14.0 + uTime * 0.02));
+    c = mix(c, vec3(0.42, 0.44, 0.48), smoothstep(0.22, 0.0, abs(rd.y + 0.02)) * smoothstep(0.35, 0.8, fog) * 0.55);
+    return c;
+}
+
+vec3 peru(vec3 rd) {
+    vec3 sun = normalize(vec3(0.6, 0.5, -0.62)), haze = vec3(0.74, 0.83, 0.90);
+    vec3 c = sky(rd, sun, vec3(0.12, 0.38, 0.78), haze, vec3(1.0, 0.85, 0.6), 0.45);
+    float ang = atan(rd.x, -rd.z);
+    range(rd, c, 0.22, 2.0, 250.0, vec3(0.28, 0.34, 0.40), vec3(0.95), 0.19, haze, 0.45);
+    float peak = 0.30 - abs(ang + 0.05) * 0.85 + (fbm(vec2(ang * 26.0, 2.0)) - 0.5) * 0.07;      // the steep green peak
+    if (rd.y < peak) c = mix(mix(vec3(0.10, 0.26, 0.09), vec3(0.34, 0.33, 0.26), smoothstep(0.45, 0.75, fbm(vec2(ang * 60.0, rd.y * 45.0)))) * (ang < -0.05 ? 1.1 : 0.7), haze, 0.18);
+    range(rd, c, 0.075, 3.2, 260.0, vec3(0.14, 0.30, 0.10), vec3(0.3), 0.3, haze, 0.25);
+    if (rd.y < -0.004) {                             // grass, and terraces stepping away
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        float r = length(p.xz), step_ = fract(r / 7.0);
+        vec3 turf = vec3(0.24, 0.46, 0.13) * (0.65 + 0.55 * fbm(p.xz * 1.4));
+        if (r > 16.0 && step_ < 0.2) turf = vec3(0.55, 0.52, 0.44) * (0.6 + 0.6 * hash(floor(vec2(atan(p.x, p.z) * r, step_ * 30.0))));
+        c = air(turf, haze, t, 0.005);
+    }
+    for (int i = 0; i < 10; i++) {                   // the stone houses, their roofs long gone
+        float f = float(i), a = f * 0.628 + 0.33, far = 34.0 + hash(vec2(f, 1.0)) * 16.0;
+        vec2 p = standing(rd, far) - vec2((mod(a + PI, 2.0 * PI) - PI) * far, GROUND);
+        float w = 2.6 + hash(vec2(f, 2.0)) * 1.6, h = 2.4 + hash(vec2(f, 3.0));
+        float d = min(quad(p - vec2(0, h * 0.5), vec2(w, h * 0.5)), max(abs(p.x) - (h + 2.0 - p.y) * w / 2.0, h - p.y));
+        if (quad(p - vec2(0, 1.0), vec2(0.45, 1.0)) < 0.0) d = 1.0;
+        vec3 stone = vec3(0.62, 0.59, 0.50) * (0.7 + 0.5 * hash(floor(p * vec2(1.4, 2.4)))) ;
+        paintOver(c, d, stone, haze, far, 0.004);
+    }
+    float cloud = fbm(vec2(ang * 5.0 - uTime * 0.07, rd.y * 22.0));
+    c = mix(c, vec3(0.97), smoothstep(0.07, 0.0, abs(rd.y - 0.055)) * smoothstep(0.45, 0.75, cloud) * 0.8);
+    return c;
+}
+
+vec3 taj(vec3 rd) {
+    vec3 haze = vec3(0.98, 0.76, 0.68), sun = normalize(vec3(0.75, 0.2, -0.62));
+    vec3 c = sky(rd, sun, vec3(0.28, 0.42, 0.78), haze, vec3(1.0, 0.65, 0.4), 0.2);
+    vec2 q = standing(rd, 70.0); q.y -= GROUND;
+    vec3 marble = vec3(0.98, 0.93, 0.89);
+    float x = abs(q.x), shade = q.x > 0.0 ? 1.0 : 0.86;
+    float d = quad(q - vec2(0, 1.5), vec2(24.0, 1.5));
+    d = min(d, quad(q - vec2(0, 8.0), vec2(12.0, 6.0)));
+    d = min(d, ellipse(q - vec2(0, 19.0), vec2(6.6, 7.0)));
+    d = min(d, quad(q - vec2(0, 14.6), vec2(5.6, 1.4)));
+    d = min(d, capsule(q, vec2(0, 25.0), vec2(0, 29.5), 0.4, 0.05));
+    d = min(d, ellipse(vec2(x - 8.6, q.y - 15.6), vec2(2.4, 2.8)));
+    d = min(d, quad(vec2(x - 22.0, q.y - 11.0), vec2(1.0, 11.0)));      // the four towers
+    d = min(d, ellipse(vec2(x - 22.0, q.y - 23.0), vec2(1.5, 1.9)));
+    d = min(d, quad(vec2(x - 22.0, abs(q.y - 15.0) - 6.0), vec2(1.6, 0.3)));
+    vec3 stone = marble * shade * (0.92 + 0.12 * fbm(q * 0.7));
+    float arch = min(quad(q - vec2(0, 6.0), vec2(3.2, 4.0)), ellipse(q - vec2(0, 10.0), vec2(3.2, 2.8)));
+    float small = min(quad(vec2(x - 8.0, mod(q.y - 2.0, 5.6) - 2.0), vec2(1.5, 1.5)), ellipse(vec2(x - 8.0, mod(q.y - 2.0, 5.6) - 3.5), vec2(1.5, 1.2)));
+    if (arch < 0.0) stone = vec3(0.48, 0.38, 0.44) + 0.2 * step(0.9, fract(q.x * 0.9)) + 0.2 * step(0.9, fract(q.y * 0.9));
+    else if (arch < 0.5) stone *= 0.75;
+    else if (small < 0.0 && q.y > 3.0 && q.y < 13.0) stone = vec3(0.52, 0.42, 0.48);
+    paintOver(c, d, stone, haze, 70.0, 0.002);
+    float ang = atan(rd.x, -rd.z);
+    if (rd.y < -0.004) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        c = air(vec3(0.20, 0.36, 0.14) * (0.65 + 0.6 * fbm(p.xz)), haze, t, 0.003);
+        if (abs(p.x) < 5.5 && p.z < -12.0 && p.z > -62.0) {          // the long still pool
+            vec3 r = ripples(rd);
+            c = mix(vec3(0.08, 0.26, 0.34), sky(r, sun, vec3(0.28, 0.42, 0.78), haze, vec3(1.0, 0.65, 0.4), 0.0), 0.55);
+            vec2 m = standing(r, 70.0) - vec2(0, -GROUND);
+            if (min(quad(m - vec2(0, 8.0), vec2(12.0, 8.0)), ellipse(m - vec2(0, 19.0), vec2(6.6, 7.0))) < 0.0) c = mix(c, marble, 0.6);
+        } else if (abs(p.x) < 7.0 && p.z < -10.5 && p.z > -63.5) c = marble * 0.8;
+    }
+    for (int i = 0; i < 6; i++) {                    // cypresses either side of the water
+        float f = float(i), z = 17.0 + f * 7.0;
+        for (int s = 0; s < 2; s++) {
+            float px = s == 0 ? -9.5 : 9.5, a = atan(px, z), dist = length(vec2(px, z));
+            vec2 p = standing(rd, dist) - vec2(a * dist, GROUND);
+            paintOver(c, ellipse(p - vec2(0, 2.8), vec2(1.0, 3.0)) + (noise(p * 4.0) - 0.5) * 0.4, vec3(0.07, 0.20, 0.10) * (0.7 + noise(p * 5.0)), haze, dist, 0.003);
+        }
+    }
+    return c;
+}
+
+vec3 atlantis(vec3 rd) {
+    vec3 deep = vec3(0.01, 0.10, 0.18), shallow = vec3(0.10, 0.55, 0.62), haze = vec3(0.04, 0.30, 0.40);
+    vec3 c = mix(haze, shallow, pow(max(rd.y, 0.0), 0.7));
+    c = mix(c, deep, clamp(-rd.y * 2.0, 0.0, 1.0));
+    float ang = atan(rd.x, -rd.z);
+    if (rd.y > 0.05) {                               // the surface far above, and the light through it
+        vec2 p = rd.xz / rd.y * 3.0;
+        float wave = abs(noise(p + uTime * 0.35) - noise(p * 1.3 - uTime * 0.27));
+        c += vec3(0.45, 0.85, 0.80) * pow(1.0 - wave, 14.0) * smoothstep(0.1, 0.6, rd.y);
+    }
+    if (rd.y < -0.004) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        float net = pow(1.0 - abs(noise(p.xz * 0.7 + uTime * 0.4) - noise(p.xz * 0.9 - uTime * 0.3)), 12.0);
+        vec3 sand = vec3(0.52, 0.54, 0.34) * (0.5 + 0.5 * fbm(p.xz * 0.6)) + vec3(0.25, 0.45, 0.35) * net;
+        c = mix(sand, haze, 1.0 - exp(-t * 0.022));
+    }
+    {                                                // the drowned temple
+        vec2 q = standing(rd, 40.0); q.y -= GROUND;
+        float x = abs(q.x);
+        float column = max(abs(mod(q.x + 2.5, 5.0) - 2.5) - 0.9 + 0.1 * sin(q.x * 14.0), max(x - 13.5, q.y - 14.0 + step(5.0, q.x) * (6.0 + 3.0 * noise(q * 0.8))));
+        float top = max(abs(q.y - 15.0) - 1.0, max(-q.x - 14.0, q.x - 4.0));
+        float gable = max(q.y - 16.0 - 5.0 + abs(q.x + 5.0) * 0.55, max(16.0 - q.y, q.x - 2.0));
+        float steps = min(quad(q - vec2(0, 0.6), vec2(17.0, 0.6)), quad(q - vec2(0, 1.6), vec2(15.5, 0.5)));
+        float d = max(min(min(column, steps), min(top, gable)), -q.y);
+        vec3 stone = vec3(0.60, 0.76, 0.68) * (0.55 + 0.7 * fbm(q * 0.7));
+        stone = mix(stone, vec3(0.10, 0.36, 0.22), smoothstep(0.55, 0.8, fbm(q * 0.35 + 7.0)));
+        c = mix(c, mix(stone, haze, 0.38), fill(d, 0.08));
+    }
+    {                                                // weed swaying
+        float n; vec2 p = march(rd, 18.0, 0.0, 6.0, 1.0, n);
+        for (int i = 0; i < 3; i++) {
+            float f = float(i), h = 2.0 + hash(vec2(n, f)) * 4.5, sway = sin(uTime * 0.9 + n + f + p.y * 0.6) * p.y * 0.14;
+            float d = abs(p.x - (f - 1.0) * 0.7 - sway) - 0.22 * (1.0 - p.y / h);
+            if (p.y < h && hash(vec2(n, 8.0)) > 0.4) c = mix(c, mix(vec3(0.06, 0.34, 0.16), haze, 0.25), fill(d, 0.05));
+        }
+    }
+    float shaft = fbm(vec2(ang * 9.0 + rd.y * 3.5 + uTime * 0.07, 4.0));
+    c += vec3(0.25, 0.55, 0.50) * smoothstep(0.5, 0.8, shaft) * smoothstep(-0.2, 0.5, rd.y) * 0.45;
+    for (int i = 0; i < 3; i++) {                    // bubbles on their way up
+        float k = 16.0 + float(i) * 11.0;
+        vec2 p = vec2(ang * k + sin(uTime + rd.y * 20.0 + float(i)) * 0.15, rd.y * k - uTime * (0.6 + float(i) * 0.2));
+        vec2 cell = floor(p), f = fract(p) - 0.5;
+        if (hash(cell + float(i) * 31.0) > 0.93) { float r = length(f); c += vec3(0.6, 0.9, 1.0) * (smoothstep(0.03, 0.0, abs(r - 0.17)) * 0.7 + fill(length(f - vec2(-0.06, 0.06)) - 0.03, 0.02)); }
+    }
+    return c;
+}
+
+vec3 pole(vec3 rd) {
+    vec3 haze = vec3(0.56, 0.66, 0.82), sun = normalize(vec3(0.7, 0.1, -0.7));
+    vec3 c = sky(rd, sun, vec3(0.02, 0.05, 0.18), haze, vec3(1.0, 0.75, 0.5), 0.0);
+    float ang = atan(rd.x, -rd.z);
+    c += vec3(1.0) * stars(rd, 110.0) * smoothstep(0.1, 0.35, rd.y);
+    for (int i = 0; i < 2; i++) {                    // the southern lights, hanging in folds
+        float f = float(i), base = 0.16 + f * 0.14 + 0.08 * fbm(vec2(ang * 2.5 + uTime * 0.04 + f * 5.0, f));
+        float fold = 0.55 + 0.45 * noise(vec2(ang * 38.0 + sin(ang * 7.0 + uTime * 0.3) * 4.0, f));
+        float h = rd.y - base;
+        c += (i == 0 ? vec3(0.15, 0.95, 0.55) : vec3(0.55, 0.30, 0.95)) * fold * smoothstep(0.0, 0.015, h) * exp(-max(h, 0.0) * 9.0) * 0.7;
+    }
+    range(rd, c, 0.07, 2.8, 290.0, vec3(0.42, 0.52, 0.72), vec3(0.93, 0.95, 1.0), 0.035, haze, 0.25);
+    if (rd.y < -0.003) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        float ridge_ = fbm(p.xz * vec2(0.09, 0.35));
+        vec3 snow = vec3(0.70, 0.79, 0.94) * (0.68 + 0.55 * ridge_) + step(0.985, hash(floor(p.xz * 6.0))) * 0.3 * exp(-t * 0.04);
+        c = air(snow, haze, t, 0.004);
+    }
+    {                                                // the camp: a tent, a sledge and the flag
+        vec2 q = standing(rd, 30.0) - vec2(-13.0, GROUND);
+        float tent = max(abs(q.x) - (6.0 - q.y) * 0.8, -q.y);
+        paintOver(c, tent, vec3(0.82, 0.42, 0.14) * (q.x > 0.0 ? 1.0 : 0.7), haze, 30.0, 0.002);
+        paintOver(c, max(abs(q.x) - (2.8 - q.y) * 0.45, -q.y), vec3(0.20, 0.10, 0.06), haze, 30.0, 0.002);
+        vec2 s = standing(rd, 30.0) - vec2(12.0, GROUND);
+        float sledge = min(capsule(s, vec2(-3.0, 0.2), vec2(3.0, 0.2), 0.18, 0.18), capsule(s, vec2(3.0, 0.2), vec2(3.9, 1.4), 0.18, 0.12));
+        sledge = min(sledge, quad(s - vec2(-0.3, 1.5), vec2(2.4, 0.8)));
+        paintOver(c, sledge, vec3(0.34, 0.20, 0.10), haze, 30.0, 0.002);
+        vec2 p = standing(rd, 24.0) - vec2(3.6, GROUND);
+        paintOver(c, capsule(p, vec2(0), vec2(0, 8.0), 0.12, 0.1), vec3(0.20, 0.14, 0.10), haze, 24.0, 0.001);
+        float flag = quad(vec2(p.x - 1.7, p.y - 7.0 - sin(p.x * 2.6 - uTime * 6.0) * 0.18 * p.x * 0.5), vec2(1.6, 0.95));
+        paintOver(c, flag, vec3(0.80, 0.10, 0.10) + step(0.8, fract(p.x * 0.6 + 0.1)) * 0.4, haze, 24.0, 0.001);
+    }
+    blowing(rd, c, vec3(0.92, 0.95, 1.0), 2.6, 0.8);
+    c += flakes(rd, 3.0) * 0.5;
+    return c;
+}
+
+vec3 castle(vec3 rd) {
+    vec3 sun = normalize(vec3(-0.6, 0.5, -0.62)), haze = vec3(0.76, 0.84, 0.92), stone = vec3(0.62, 0.58, 0.52);
+    vec3 c = sky(rd, sun, vec3(0.16, 0.40, 0.80), haze, vec3(1.0, 0.85, 0.6), 0.5);
+    range(rd, c, 0.085, 2.4, 310.0, vec3(0.20, 0.36, 0.14), vec3(0.4), 0.3, haze, 0.35);
+    if (rd.y < -0.004) {
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        float r = length(p.xz);
+        c = air(vec3(0.22, 0.44, 0.12) * (0.6 + 0.6 * fbm(p.xz * 0.5)), haze, t, 0.004);
+        if (abs(p.x) < 2.0 + fbm(p.xz * 0.3) && p.z < 0.0) c = air(vec3(0.58, 0.46, 0.30) * (0.7 + 0.5 * fbm(p.xz * 2.0)), haze, t, 0.004);
+        if (abs(r - 40.0) < 5.0) c = mix(vec3(0.07, 0.24, 0.32), haze, 0.25 + 0.3 * noise(vec2(atan(p.x, p.z) * 60.0, r * 2.0 + uTime)));
+    }
+    vec2 q = standing(rd, 55.0); q.y -= GROUND;
+    float x = abs(q.x);
+    float wall = max(x - 20.0, q.y - 9.0 - 1.2 * step(0.5, fract(q.x * 0.55)));
+    float keep = max(x - 6.5, q.y - 17.0 - 1.2 * step(0.5, fract(q.x * 0.6)));
+    float towers = max(abs(x - 20.0) - 3.4, q.y - 14.0 - 1.2 * step(0.5, fract(q.x * 0.6)));
+    float d = max(min(wall, min(keep, towers)), -q.y);
+    float row = floor(q.y * 1.3);
+    vec3 col = stone * (0.75 + 0.35 * hash(vec2(row, floor(q.x * 0.7 + row * 0.5)))) * (q.x < 0.0 ? 1.1 : 0.85);
+    if (min(quad(q - vec2(0, 2.2), vec2(2.4, 2.2)), length(q - vec2(0, 4.4)) - 2.4) < 0.0) col = vec3(0.14, 0.08, 0.04) + step(0.8, fract(q.x * 1.4)) * 0.2;
+    if (quad(vec2(mod(q.x, 6.6) - 3.3, q.y - 11.5), vec2(0.35, 1.0)) < 0.0 && x < 23.0) col = vec3(0.08, 0.06, 0.08);
+    paintOver(c, d, col, haze, 55.0, 0.002);
+    for (int i = 0; i < 3; i++) {                    // cone roofs and pennants
+        float at = i == 0 ? -20.0 : i == 1 ? 0.0 : 20.0, base = i == 1 ? 18.0 : 15.0;
+        vec2 p = q - vec2(at, base);
+        if (i != 1) paintOver(c, max(abs(p.x) - (6.0 - p.y) * 0.65, -p.y), vec3(0.16, 0.26, 0.55) * (p.x < 0.0 ? 1.2 : 0.85), haze, 55.0, 0.002);
+        float tall = i == 1 ? 5.0 : 9.0;
+        paintOver(c, capsule(p, vec2(0), vec2(0, tall), 0.14, 0.1), vec3(0.2), haze, 55.0, 0.002);
+        float wave = sin(p.x * 2.0 - uTime * 5.0 + at) * 0.25 * p.x * 0.4;
+        paintOver(c, max(-p.x, abs(p.y - tall + 0.8 - wave) - (3.6 - p.x) * 0.26), i == 1 ? vec3(0.95, 0.75, 0.12) : vec3(0.82, 0.10, 0.10), haze, 55.0, 0.002);
+    }
+    {                                                // striped tournament tents
+        float n; vec2 p = march(rd, 28.0, 0.0, 29.0, 2.0, n);
+        float ang = atan(rd.x, -rd.z);
+        if (abs(ang) > 0.45) {
+            float tent = max(min(quad(p - vec2(0, 1.6), vec2(2.6, 1.6)), max(abs(p.x) - (6.0 - p.y) * 1.1, 3.0 - p.y)), -p.y);
+            vec3 stripe = mod(n, 2.0) < 1.0 ? vec3(0.82, 0.12, 0.10) : vec3(0.14, 0.28, 0.70);
+            paintOver(c, tent, mix(stripe, vec3(0.97, 0.93, 0.84), step(0.5, fract(p.x * 0.75))), haze, 28.0, 0.002);
+        }
+    }
+    return c;
+}
+
+vec3 future(vec3 rd) {
+    vec3 haze = vec3(0.55, 0.30, 0.62);
+    vec3 c = mix(haze, vec3(0.03, 0.04, 0.16), pow(max(rd.y, 0.0), 0.45)) + vec3(1.0) * stars(rd, 90.0) * step(0.15, rd.y);
+    vec3 planet = normalize(vec3(-0.4, 0.45, -0.8));
+    float r = length(rd - planet);
+    c = mix(c, vec3(0.95, 0.62, 0.45) * (0.7 + 0.4 * fbm(vec2(rd.y * 60.0, 1.0))), fill(r - 0.09, 0.003));
+    vec3 p_ = rd - planet;
+    c += vec3(0.9, 0.85, 1.0) * fill(abs(length(vec2(p_.x, p_.y * 3.4 + p_.x * 0.8)) - 0.16) - 0.008, 0.004) * step(0.085, r);
+    float ang = atan(rd.x, -rd.z);
+    for (int i = 2; i >= 0; i--) {                   // towers, rank behind rank
+        float f = float(i), D = 40.0 + f * 22.0;
+        vec2 q = standing(rd, D); q.y -= GROUND;
+        float each = 7.0 + f * 2.0, n = floor(q.x / each), x = mod(q.x, each) - each * 0.5;
+        float high = 6.0 + hash(vec2(n, f)) * (14.0 + f * 9.0), half_ = each * (0.22 + 0.2 * hash(vec2(n, f + 3.0)));
+        float d = max(abs(x) - half_, q.y - high);
+        d = min(d, ellipse(vec2(x, q.y - high), vec2(half_, half_ * step(0.5, hash(vec2(n, f + 6.0))) + 0.1)));
+        d = min(d, capsule(vec2(x, q.y), vec2(0, high), vec2(0, high + 5.0), 0.16, 0.05));
+        vec3 glow = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + hash(vec2(n, f + 9.0)) * 6.28);
+        vec3 col = vec3(0.07, 0.07, 0.16);
+        if (fract(q.y * 0.8) > 0.5 && fract(x * 0.9) > 0.3 && hash(vec2(floor(x * 0.9) + n * 9.0, floor(q.y * 0.8))) > 0.55) col = glow * 0.9;
+        if (abs(abs(x) - half_) < 0.18) col = glow;
+        paintOver(c, max(d, -q.y), col, haze, D, 0.006);
+    }
+    if (rd.y < -0.004) {                             // a plaza of lit lines
+        float t = GROUND / rd.y; vec3 p = rd * t;
+        vec2 g = abs(fract(p.xz / 5.0) - 0.5);
+        vec3 ground = vec3(0.06, 0.05, 0.13) + vec3(0.2, 0.9, 1.0) * smoothstep(0.46, 0.5, max(g.x, g.y)) * 0.7;
+        ground += vec3(1.0, 0.3, 0.8) * exp(-abs(length(p.xz) - 24.0) * 1.5);
+        c = air(ground, haze, t, 0.008);
+    }
+    for (int i = 0; i < 3; i++) {                    // traffic on high, as streaks of light
+        float f = float(i), h = 0.13 + f * 0.085 + sin(ang * 2.0 + f) * 0.025;
+        float run = fract(ang * (3.0 + f) - uTime * (0.35 + f * 0.12) * (i == 1 ? -1.0 : 1.0));
+        c += (i == 1 ? vec3(1.0, 0.35, 0.4) : vec3(0.4, 0.95, 1.0)) * exp(-abs(rd.y - h) * 420.0) * (0.12 + smoothstep(0.75, 1.0, i == 1 ? 1.0 - run : run));
+    }
+    return c;
+}
+
 //WORLD
 void main() {
     vec3 rd; vec3 c;
@@ -961,7 +1365,8 @@ void main() {
     // One program for all sixteen places takes seconds to compile, so each place gets its own: the
     // compiler throws away everything world() does not call. The time tunnel also needs the place
     // glimpsed through its peephole.
-    const PAINTERS = ['jungle', 'egypt', 'sea', 'home', 'tunnel', 'space', 'iceage', 'henge', 'athens', 'rome', 'maya', 'fjord', 'easter', 'greatwall', 'west', 'moonscape'];
+    const PAINTERS = ['jungle', 'egypt', 'sea', 'home', 'tunnel', 'space', 'iceage', 'henge', 'athens', 'rome', 'maya', 'fjord', 'easter', 'greatwall', 'west', 'moonscape',
+        'mars', 'venice', 'japan', 'london', 'peru', 'taj', 'atlantis', 'pole', 'castle', 'future'];
     const variant = scene => scene.name === 'vortex' && scene.to && scene.to !== 'vortex' ? 'vortex>' + scene.to : scene.name;
     function fragment(scene) {
         const [here, there] = variant(scene).split('>').map(n => PAINTERS[SCENES[n]]);

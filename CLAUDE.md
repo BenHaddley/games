@@ -722,7 +722,7 @@ checks it. **Interaction must stay forgiving** (the player asked): invisible tou
 the picture, snap aiming with hysteresis, any button, a cooldown; `tests/contraption-xr.e2e.spec.js` aims
 off-centre on purpose. New controls need their own touch area that does not overlap a neighbour. Scenery
 (TV background, and the 360° view through the cabin windows) is shader code in `contraption-sky.js`;
-`contraption-eras.js` picks the scene and writes the dashboard; the dozen destinations are `STOPS` in `contraption-play.js`.
+`contraption-eras.js` picks the scene and writes the dashboard; the twenty-two destinations are `STOPS` in `contraption-play.js`.
 The cabin's own decoration follows the view outside (`contraption-interior.js`, one theme per scene). A hosting TV
 plays a briefing first (`contraption-intro.js`; `?brief=0` turns it off, as tests do). Neil's taste, learned the
 hard way: no people or animals in the view outside (silly whether they moved or not), no porthole, no pillars.

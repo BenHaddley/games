@@ -5,7 +5,7 @@ const Contraption = (() => {
     const HEX = { red: '#e5484d', blue: '#3b8cf0', green: '#3fb665', yellow: '#f2c230', purple: '#9d6ae0' };
     const PATTERNS = ['plain', 'striped', 'spotted'];
     // You are stranded with the dinosaurs. Each jump comes further forward in time and the third is home.
-    // The two stops on the way are drawn from a dozen, so no two voyages need be alike.
+    // The two stops on the way are drawn from twenty-two, so no two voyages need be alike.
     const JUMPS = [{ faults: 2, time: 180 }, { faults: 3, time: 210 }, { faults: 4, time: 240 }];
     const STOPS = {
         ice: { year: -20000, where: 'Ice Age Siberia', era: 'the Ice Age' },
@@ -19,7 +19,17 @@ const Contraption = (() => {
         wall: { year: 1500, where: 'The Great Wall, China', era: 'the Great Wall' },
         sail: { year: 1720, where: 'The Spanish Main', era: 'the Age of Sail' },
         west: { year: 1875, where: 'Arizona, America', era: 'the Wild West' },
-        moon: { year: 1969, where: 'The Moon', era: 'the Moon landing' }
+        moon: { year: 1969, where: 'The Moon', era: 'the Moon landing' },
+        atlantis: { year: -9600, where: 'Atlantis, under the sea', era: 'Atlantis' },
+        castle: { year: 1250, where: 'A castle in Wales', era: 'knights and castles' },
+        peru: { year: 1450, where: 'Machu Picchu, Peru', era: 'the Incas' },
+        venice: { year: 1520, where: 'Venice, Italy', era: 'old Venice' },
+        agra: { year: 1650, where: 'The Taj Mahal, India', era: 'the Taj Mahal' },
+        japan: { year: 1830, where: 'Mount Fuji, Japan', era: 'old Japan' },
+        london: { year: 1888, where: 'London, England', era: 'Victorian London' },
+        pole: { year: 1911, where: 'The South Pole', era: 'the polar explorers' },
+        mars: { year: 2150, where: 'A colony on Mars', era: 'the Mars colony' },
+        future: { year: 3000, where: 'The city of tomorrow', era: 'the far future' }
     };
     const KINDS = ['pipes', 'levers', 'glyphs', 'cuckoo', ...Object.keys(MORE)];
     const each = (first, key) => ({ ...first, ...Object.fromEntries(Object.entries(MORE).map(([k, v]) => [k, v[key]])) });

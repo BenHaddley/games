@@ -39,7 +39,12 @@
         #skip-btn { flex: none; width: auto; align-self: center; margin: 6px; padding: 8px 16px; font-size: .95rem; }
         #practice { flex: none; height: 30vh; overflow: auto; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 8px; padding: 8px 8px 40px; }
         #practice .card { width: min(20rem, 100%); } #practice .card p { font-size: .9rem; } #practice .card .map { width: 5rem; margin-top: 4px; }
-        #log { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30rem, 92vw); background: rgba(20,10,24,.94); border: 2px solid var(--gold); border-radius: 16px; padding: 14px; pointer-events: none; }
+        /* the log sits in the sky above the dashboard, never over it */
+        #log { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(52rem, 100% - 200px); max-height: 33%; overflow: hidden; background: rgba(20,10,24,.9); border: 2px solid var(--gold); border-radius: 16px; padding: 8px 14px 10px; font-size: .9rem; pointer-events: none; }
+        #log h2 { margin: 0 0 4px; font-size: 1.1rem; }
+        #cabin-wrap #log ul { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 4px 16px; }
+        @media (max-height: 500px) { #log { font-size: .68rem; line-height: 1.2; max-height: 36%; padding: 5px 12px; } #log h2 { font-size: .85rem; margin: 0; } }
+        @media (max-width: 600px) { #log { left: 10px; right: 62px; top: 64px; width: auto; transform: none; font-size: .75rem; } }
         #log ul, #pages ul, #tv-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; }
         li b { display: block; color: var(--gold); }
         #demo-tag { position: fixed; z-index: 20; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: 99px; background: rgba(0,0,0,.65); font-weight: 900; white-space: nowrap; }
@@ -178,10 +183,10 @@
     <script src="ambient.js?v=20261223-de5c0c7"></script>
     <script src="retro-rooms.js?v=12"></script>
     <script src="contraption-puzzles.js?v=4"></script>
-    <script src="contraption-play.js?v=9"></script>
+    <script src="contraption-play.js?v=10"></script>
     <script src="contraption-eras.js?v=5"></script>
-    <script src="contraption-sky.js?v=7"></script>
-    <script src="contraption-interior.js?v=1"></script>
+    <script src="contraption-sky.js?v=8"></script>
+    <script src="contraption-interior.js?v=2"></script>
     <script src="contraption-tv.js?v=11"></script>
     <script src="contraption-intro.js?v=1"></script>
     <script>
