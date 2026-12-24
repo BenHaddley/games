@@ -389,7 +389,7 @@
             $('tv-clock').classList.toggle('hot', s.time < 30);
             $('tv-jump').textContent = s.phase === 'lobby' ? '' : `Jump ${s.jump + 1} of ${s.jumps}`;
             $('tv-clock-label').hidden = s.phase !== 'jump';
-            $('tv-strike-note').textContent = s.phase !== 'jump' ? '' : `${C.STRIKES - s.strikes} wrong press${C.STRIKES - s.strikes === 1 ? '' : 'es'} from dinosaurs`;
+            $('tv-strike-note').textContent = s.phase !== 'jump' ? '' : `${C.STRIKES - s.strikes} more wrong press${C.STRIKES - s.strikes === 1 ? '' : 'es'} and it’s dinosaurs!`;
             setHTML($('tv-strikes'), s.phase === 'jump' ? strikes(s.strikes) : '');
             showTVHelp(s);
             // the big screen is the host (read the game) or a spectator (told by the host)
